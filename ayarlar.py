@@ -45,6 +45,8 @@ VARSAYILAN = {
     "ocr_is_parcacigi": 1,
     "son_hedef": None,
     "son_bolge": None,
+    "terim_sozlukleri": {},   # {"Oyun adı": {"orijinal terim": "çevirisi"}}
+    "aktif_sozluk": "",       # "" = sözlük kullanma
 }
 
 
