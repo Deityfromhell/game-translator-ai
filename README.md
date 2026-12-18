@@ -83,6 +83,19 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
   ile açılır. Uyarıyı tamamen kaldırmak için kod imzalama sertifikası gerekir.
 - itch.io için Releases'teki kurulum .exe'sini veya taşınabilir zip'i yüklemen yeterli.
 
+## Yol haritası
+- [x] Oyun penceresi / monitör seçimi
+- [x] Anlık ekran yakalama
+- [x] OCR ile yazı okuma (Tesseract, akıllı blok kümeleme)
+- [x] Masaüstü kontrol paneli
+- [x] Yapay zekâ ile çeviri (Claude) + ücretsiz Google Translate
+- [x] Çeviri bağlam hafızası (Claude son replikleri görür, isimler tutarlı kalır)
+- [x] Çeviri önbelleği
+- [x] Oyunun üstünde anlık çeviri overlay'i
+- [x] Birden çok kaynak ve hedef dil (29 dil)
+- [x] Windows .exe, kurulum sihirbazı ve otomatik Release
+- [ ] Oyuna özel terim sözlüğü (oyun başına "orijinal → çeviri" listesi)
+
 ## Eski prototip
 Reponun ilk sürümündeki Tkinter + EasyOCR prototipi `legacy/` klasörüne taşındı (geçmişi korunuyor).
 Yeni uygulama bu prototipin yerini alır; `legacy/` paketlemeye dahil değildir.
