@@ -3,6 +3,8 @@ import re
 from collections import OrderedDict, deque
 
 from diller import GOOGLE_KODLARI, TESS_TO_GOOGLE
+from sozluk import (aktif_terimler, claude_talimati, metinde_gecenler, yer_tutucu_geri_al,
+                    yer_tutucu_koy)
 
 
 _KONUSMACI = re.compile(r"^[A-ZÇĞİÖŞÜ][\w .'-]{0,24}:\s*$")
@@ -45,23 +47,26 @@ class CeviriMotoru:
 class GoogleCevirmen(CeviriMotoru):
     ad = "google"
 
-    def __init__(self, kaynak="auto", hedef="tr"):
+    def __init__(self, kaynak="auto", hedef="tr", terimler=None):
         from deep_translator import GoogleTranslator
         self._c = GoogleTranslator(source=kaynak, target=hedef)
+        self._terimler = terimler or {}
 
     def cevir(self, metin):
-        return self._c.translate(metin) or ""
+        metin, karsiliklar = yer_tutucu_koy(metin, self._terimler)
+        return yer_tutucu_geri_al(self._c.translate(metin) or "", karsiliklar)
 
 
 class ClaudeCevirmen(CeviriMotoru):
     ad = "claude"
 
-    def __init__(self, api_key, model="claude-haiku-5-5", hedef="tr"):
+    def __init__(self, api_key, model="claude-haiku-5-5", hedef="tr", terimler=None):
         import anthropic
         self._istemci = anthropic.Anthropic(api_key=api_key or None)  # boşsa ANTHROPIC_API_KEY kullanılır
         self._model = model
         self._hedef = GOOGLE_KODLARI.get(hedef, hedef)
         self._gecmis = deque(maxlen=4)  # tutarlı isim/terim çevirisi için son replikler
+        self._terimler = terimler or {}
 
     def cevir(self, metin):
         baglam = ""
@@ -82,6 +87,7 @@ class ClaudeCevirmen(CeviriMotoru):
                 "- 'Ad:' şeklindeki konuşmacı etiketlerini ve satır düzenini koru.\n"
                 "- Metin anlamsız gürültüyse boş yanıt ver.\n"
                 "- Sadece çeviriyi yaz; açıklama, tırnak veya not ekleme."
+                + claude_talimati(metinde_gecenler(metin, self._terimler))
                 + baglam
             ),
             messages=[{"role": "user", "content": metin}],
@@ -113,10 +119,11 @@ class OnbellekliCevirmen:
 
 
 def cevirmen_olustur(ayarlar) -> OnbellekliCevirmen:
+    terimler = aktif_terimler(ayarlar)
     if ayarlar.get("ceviri_motoru") == "claude":
         motor = ClaudeCevirmen(ayarlar.get("anthropic_api_key"), ayarlar.get("claude_model", "claude-haiku-5-5"),
-                               ayarlar.get("hedef_dil", "tr"))
+                               ayarlar.get("hedef_dil", "tr"), terimler)
     else:
         kaynak = TESS_TO_GOOGLE.get(ayarlar.get("ocr_dili"), "auto")
-        motor = GoogleCevirmen(kaynak, ayarlar.get("hedef_dil", "tr"))
+        motor = GoogleCevirmen(kaynak, ayarlar.get("hedef_dil", "tr"), terimler)
     return OnbellekliCevirmen(motor)

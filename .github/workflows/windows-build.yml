@@ -4,9 +4,15 @@ on:
   push:
     tags: ["v*"]          # v1.0.0 gibi bir etiket atınca Release oluşturur
   workflow_dispatch:       # Actions sekmesinden elle de çalıştırılabilir
+  pull_request:            # PR'larda derlemeyi dener (Release oluşturmaz)
 
 permissions:
   contents: write
+
+env:
+  # Windows konsolu cp1252; Türkçe karakterli çıktılar UnicodeEncodeError vermesin
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
 
 jobs:
   build:

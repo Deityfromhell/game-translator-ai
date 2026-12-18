@@ -23,6 +23,7 @@ from ocr_motoru import OcrMotoru, tesseract_ayarla
 from overlay import OverlayPenceresi
 from diller import DILLER, PROFILLER
 from secici import BlokSeciciPencere
+from sozluk_penceresi import SozlukPenceresi
 from tema import KOYU_TEMA
 from yakalama import YakalamaHedefi, hedefleri_listele
 
@@ -96,6 +97,15 @@ class KontrolPaneli(QWidget):
         form.addRow("Çeviri dili:", self.cmb_hedef_dil)
         form.addRow("Çeviri motoru:", self.cmb_motor)
         form.addRow("Anthropic API anahtarı:", self.txt_api)
+        satir_sozluk = QHBoxLayout()
+        self.cmb_sozluk = QComboBox()
+        self.cmb_sozluk.setToolTip("Oyuna özel isim ve terimlerin nasıl çevrileceği")
+        btn_sozluk = QPushButton("📖 Düzenle")
+        btn_sozluk.clicked.connect(self._sozlugu_duzenle)
+        satir_sozluk.addWidget(self.cmb_sozluk, 1)
+        satir_sozluk.addWidget(btn_sozluk)
+        self._sozlukleri_doldur()
+        form.addRow("Terim sözlüğü:", satir_sozluk)
         form.addRow("", self.chk_orijinal)
         duzen.addWidget(grp_dil)
 
@@ -229,9 +239,30 @@ class KontrolPaneli(QWidget):
         self.ayarlar["degisim_esigi"] = self.spn_esik.value()
         self.ayarlar["ocr_is_parcacigi"] = self.spn_cekirdek.value()
         self.ayarlar["anthropic_api_key"] = self.txt_api.text().strip()
+        self.ayarlar["aktif_sozluk"] = self.cmb_sozluk.currentData() or ""
         self.ayarlar["son_hedef"] = self.hedef.sozluk() if self.hedef else None
         self.ayarlar["son_bolge"] = self.bolge
         ayarlari_kaydet(self.ayarlar)
+
+    def _sozlukleri_doldur(self):
+        self.cmb_sozluk.clear()
+        self.cmb_sozluk.addItem("Kullanma", "")
+        for ad, terimler in sorted(self.ayarlar.get("terim_sozlukleri", {}).items()):
+            self.cmb_sozluk.addItem(f"{ad} ({len(terimler)} terim)", ad)
+        self._combo_sec(self.cmb_sozluk, self.ayarlar.get("aktif_sozluk", ""))
+
+    def _sozlugu_duzenle(self):
+        pencere = SozlukPenceresi(self.ayarlar.get("terim_sozlukleri", {}),
+                                  self.cmb_sozluk.currentData() or "", self)
+        if not pencere.exec_():
+            return
+        self.ayarlar["terim_sozlukleri"] = pencere.sozlukler
+        self.ayarlar["aktif_sozluk"] = pencere.secili
+        self._sozlukleri_doldur()
+        self._formu_ayarlara_yaz()
+        if self.isci and self.isci.isRunning():
+            self.baslat()  # yeni sözlükle çeviriye devam et
+        self.lbl_durum.setText("Terim sözlüğü kaydedildi")
 
     def _kaynak_etiketini_guncelle(self):
         kaynak = self.hedef.ad if self.hedef else "seçilmedi"
