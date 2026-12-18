@@ -29,5 +29,7 @@
   "son_bolge": null,
   "performans_profili": "Orta",
   "degisim_esigi": 3.0,
-  "ocr_is_parcacigi": 1
+  "ocr_is_parcacigi": 1,
+  "terim_sozlukleri": {},
+  "aktif_sozluk": ""
 }
