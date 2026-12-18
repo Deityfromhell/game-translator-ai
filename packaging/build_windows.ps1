@@ -2,6 +2,8 @@
 # Gerekenler: Python 3.12, Tesseract (choco install tesseract), Inno Setup 6 (choco install innosetup)
 # Çalıştır (proje klasöründe):  powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 $ErrorActionPreference = "Stop"
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 python -m pip install --upgrade pip
