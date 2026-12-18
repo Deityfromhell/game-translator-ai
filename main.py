@@ -1,8 +1,8 @@
-"""Oyun Ekranı Çevirmeni — giriş noktası ve kontrol paneli."""
+"""Game Translator AI — entry point and control panel."""
 import os
 import sys
 
-# Ekran koordinatları ile mss piksel koordinatları aynı olsun (HiDPI ekranlarda kaymayı önler)
+# Keep screen coordinates and mss pixel coordinates identical (avoids offsets on HiDPI screens)
 os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "0")
 os.environ.setdefault("QT_AUTO_SCREEN_SCALE_FACTOR", "0")
 if sys.platform == "win32":
@@ -12,522 +12,526 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QObject, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                              QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTextEdit, QVBoxLayout,
                              QWidget)
 
-from ayarlar import SURUM, ayarlari_kaydet, ayarlari_yukle, kaynak_klasoru
-from isci import CeviriIscisi, OtomatikCeviriIscisi
-from ocr_motoru import OcrMotoru, tesseract_ayarla
-from overlay import OverlayPenceresi, YerindeOverlay
-from win_ocr import WINRT_VAR, WindowsOcr
-from diller import DILLER, PROFILLER
-from secici import BlokSeciciPencere
-from sozluk_penceresi import SozlukPenceresi
-from tema import KOYU_TEMA
-from yakalama import YakalamaHedefi, hedefleri_listele
+from capture import CaptureTarget, list_targets
+from glossary_dialog import GlossaryDialog
+from languages import LANGUAGES, PROFILES
+from ocr_engine import OcrEngine, setup_tesseract
+from overlay import InPlaceOverlay, OverlayWindow
+from selector import BlockSelectorWindow
+from settings import VERSION, load_settings, resource_dir, save_settings
+from theme import DARK_THEME
+from win_ocr import WINRT_AVAILABLE, WindowsOcr
+from worker import AutoTranslationWorker, TranslationWorker
 
 try:
     import keyboard
 except Exception:
     keyboard = None
 
-
-class KisayolKoprusu(QObject):
-    """keyboard kütüphanesi kendi thread'inde çalışır; sinyallerle Qt thread'ine aktarırız."""
-    blok_sec = pyqtSignal()
-    duraklat = pyqtSignal()
-    overlay_gizle = pyqtSignal()
-    cikis = pyqtSignal()
+APP_TITLE = "Game Translator AI"
+CUSTOM_PROFILE = "Custom"
 
 
-class KontrolPaneli(QWidget):
+class HotkeyBridge(QObject):
+    """The keyboard library runs on its own thread; signals move the events to the Qt thread."""
+    select_box = pyqtSignal()
+    pause = pyqtSignal()
+    toggle_overlay = pyqtSignal()
+    quit = pyqtSignal()
+
+
+class ControlPanel(QWidget):
     def __init__(self):
         super().__init__()
-        self.ayarlar = ayarlari_yukle()
-        self.hedef = YakalamaHedefi.sozlukten(self.ayarlar.get("son_hedef"))
-        self.bolge = self.ayarlar.get("son_bolge")
-        self.isci = None
-        self.secici = None
-        self.duraklatildi = False
+        self.settings = load_settings()
+        self.target = CaptureTarget.from_dict(self.settings.get("last_target"))
+        self.region = self.settings.get("last_region")
+        self.worker = None
+        self.selector = None
+        self.paused = False
 
-        tesseract_ayarla(self.ayarlar)
-        self.overlay = OverlayPenceresi(self.ayarlar)
-        self.yerinde = YerindeOverlay(self.ayarlar)   # otomatik modda çeviriyi yazının yerine çizer
-        if self.ayarlar.get("calisma_modu") == "kutu" or not self.ayarlar.get("yerinde_goster", True):
+        setup_tesseract(self.settings)
+        self.overlay = OverlayWindow(self.settings)
+        self.in_place = InPlaceOverlay(self.settings)   # auto mode: draws translations where the text is
+        if self.settings.get("mode") == "box" or not self.settings.get("draw_in_place", True):
             self.overlay.show()
 
-        self.setWindowTitle(f"Oyun Çevirmeni {SURUM}")
-        ikon = os.path.join(kaynak_klasoru(), "assets", "ikon.ico")
-        if os.path.isfile(ikon):
+        self.setWindowTitle(f"{APP_TITLE} {VERSION}")
+        icon = os.path.join(resource_dir(), "assets", "icon.ico")
+        if os.path.isfile(icon):
             from PyQt5.QtGui import QIcon
-            self.setWindowIcon(QIcon(ikon))
+            self.setWindowIcon(QIcon(icon))
         self.resize(500, 820)
-        duzen = QVBoxLayout(self)
-        duzen.setContentsMargins(18, 16, 18, 16)
-        duzen.setSpacing(10)
-        baslik = QLabel("🎮  Oyun Çevirmeni")
-        baslik.setObjectName("baslik")
-        alt = QLabel("Oyun ekranındaki yazıları anında istediğin dile çevirir")
-        alt.setObjectName("altbaslik")
-        duzen.addWidget(baslik)
-        duzen.addWidget(alt)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+        title = QLabel(f"🎮  {APP_TITLE}")
+        title.setObjectName("title")
+        subtitle = QLabel("Instantly translates the text on your game screen into any language")
+        subtitle.setObjectName("subtitle")
+        layout.addWidget(title)
+        layout.addWidget(subtitle)
 
-        # --- Dil ve çeviri ---
-        grp_dil = QGroupBox("Dil ve çeviri")
-        form = QFormLayout(grp_dil)
-        self.cmb_kaynak_dil = QComboBox()   # oyundaki yazının dili (OCR)
-        self.cmb_hedef_dil = QComboBox()    # çevrilecek dil
-        for ad, google, tess in DILLER:
-            self.cmb_kaynak_dil.addItem(ad, tess)
-            self.cmb_hedef_dil.addItem(ad, google)
-        self._combo_sec(self.cmb_kaynak_dil, self.ayarlar["ocr_dili"])
-        self._combo_sec(self.cmb_hedef_dil, self.ayarlar["hedef_dil"])
-        self.cmb_motor = QComboBox()
-        self.cmb_motor.addItem("Google Translate — ücretsiz, hızlı", "google")
-        self.cmb_motor.addItem("Claude AI — hızlı (Haiku)", "claude-haiku-5-5")
-        self.cmb_motor.addItem("Claude AI — en doğal çeviri (Sonnet)", "claude-sonnet-5-5")
-        self._combo_sec(self.cmb_motor, "google" if self.ayarlar["ceviri_motoru"] == "google"
-                        else self.ayarlar["claude_model"])
-        self.chk_orijinal = QCheckBox("Overlay'de orijinal metni de göster")
-        self.chk_orijinal.setChecked(self.ayarlar["overlay"].get("orijinali_goster", False))
-        self.chk_orijinal.toggled.connect(self._orijinal_degisti)
-        self.txt_api = QLineEdit(self.ayarlar["anthropic_api_key"])
+        # --- Language and translation ---
+        grp_lang = QGroupBox("Language and translation")
+        form = QFormLayout(grp_lang)
+        self.cmb_source_lang = QComboBox()   # language of the text in the game (OCR)
+        self.cmb_target_lang = QComboBox()   # language to translate into
+        for name, google, tess in LANGUAGES:
+            self.cmb_source_lang.addItem(name, tess)
+            self.cmb_target_lang.addItem(name, google)
+        self._select_data(self.cmb_source_lang, self.settings["ocr_language"])
+        self._select_data(self.cmb_target_lang, self.settings["target_language"])
+        self.cmb_engine = QComboBox()
+        self.cmb_engine.addItem("Google Translate — free, fast", "google")
+        self.cmb_engine.addItem("Claude AI — fast (Haiku)", "claude-haiku-5-5")
+        self.cmb_engine.addItem("Claude AI — most natural (Sonnet)", "claude-sonnet-5-5")
+        self._select_data(self.cmb_engine, "google" if self.settings["translation_engine"] == "google"
+                          else self.settings["claude_model"])
+        self.chk_original = QCheckBox("Also show the original text in the overlay")
+        self.chk_original.setChecked(self.settings["overlay"].get("show_original", False))
+        self.chk_original.toggled.connect(self._original_toggled)
+        self.txt_api = QLineEdit(self.settings["anthropic_api_key"])
         self.txt_api.setEchoMode(QLineEdit.Password)
-        self.txt_api.setPlaceholderText("Sadece Claude için (boşsa ANTHROPIC_API_KEY)")
-        form.addRow("Oyunun dili:", self.cmb_kaynak_dil)
-        form.addRow("Çeviri dili:", self.cmb_hedef_dil)
-        form.addRow("Çeviri motoru:", self.cmb_motor)
-        form.addRow("Anthropic API anahtarı:", self.txt_api)
-        satir_sozluk = QHBoxLayout()
-        self.cmb_sozluk = QComboBox()
-        self.cmb_sozluk.setToolTip("Oyuna özel isim ve terimlerin nasıl çevrileceği")
-        btn_sozluk = QPushButton("📖 Düzenle")
-        btn_sozluk.clicked.connect(self._sozlugu_duzenle)
-        satir_sozluk.addWidget(self.cmb_sozluk, 1)
-        satir_sozluk.addWidget(btn_sozluk)
-        self._sozlukleri_doldur()
-        form.addRow("Terim sözlüğü:", satir_sozluk)
-        form.addRow("", self.chk_orijinal)
-        duzen.addWidget(grp_dil)
+        self.txt_api.setPlaceholderText("Only for Claude (empty = ANTHROPIC_API_KEY)")
+        form.addRow("Game language:", self.cmb_source_lang)
+        form.addRow("Translate to:", self.cmb_target_lang)
+        form.addRow("Translation engine:", self.cmb_engine)
+        form.addRow("Anthropic API key:", self.txt_api)
+        glossary_row = QHBoxLayout()
+        self.cmb_glossary = QComboBox()
+        self.cmb_glossary.setToolTip("How game-specific names and terms are translated")
+        btn_glossary = QPushButton("📖 Edit")
+        btn_glossary.clicked.connect(self._edit_glossary)
+        glossary_row.addWidget(self.cmb_glossary, 1)
+        glossary_row.addWidget(btn_glossary)
+        self._fill_glossaries()
+        form.addRow("Glossary:", glossary_row)
+        form.addRow("", self.chk_original)
+        layout.addWidget(grp_lang)
 
-        # --- Çalışma modu ---
-        grp_mod = QGroupBox("Nasıl çalışsın?")
-        form_m = QFormLayout(grp_mod)
-        self.cmb_mod = QComboBox()
-        self.cmb_mod.addItem("Otomatik — yazıları kendisi bulur (önerilen)", "otomatik")
-        self.cmb_mod.addItem("Kutu modu — sadece seçtiğim bölge", "kutu")
-        self._combo_sec(self.cmb_mod, self.ayarlar.get("calisma_modu", "otomatik"))
-        self.cmb_filtre = QComboBox()
-        self.cmb_filtre.addItem("Sadece cümleler (diyalog, görev metni)", "cumle")
-        self.cmb_filtre.addItem("Her yazı (menüler, butonlar dahil)", "hepsi")
-        self._combo_sec(self.cmb_filtre, self.ayarlar.get("yazi_filtresi", "cumle"))
+        # --- Mode ---
+        grp_mode = QGroupBox("How should it work?")
+        form_m = QFormLayout(grp_mode)
+        self.cmb_mode = QComboBox()
+        self.cmb_mode.addItem("Auto — finds the text by itself (recommended)", "auto")
+        self.cmb_mode.addItem("Box mode — only the region I select", "box")
+        self._select_data(self.cmb_mode, self.settings.get("mode", "auto"))
+        self.cmb_filter = QComboBox()
+        self.cmb_filter.addItem("Sentences only (dialogue, quest text)", "sentences")
+        self.cmb_filter.addItem("All text (menus and buttons too)", "all")
+        self._select_data(self.cmb_filter, self.settings.get("text_filter", "sentences"))
         self.cmb_ocr = QComboBox()
-        self.cmb_ocr.addItem("Otomatik (Windows OCR varsa onu kullan)", "otomatik")
-        self.cmb_ocr.addItem("Windows OCR — en hızlı, en az işlemci", "windows")
-        self.cmb_ocr.addItem("Tesseract — her dilde çalışır, daha ağır", "tesseract")
-        self._combo_sec(self.cmb_ocr, self.ayarlar.get("ocr_motoru", "otomatik"))
-        self.chk_yerinde = QCheckBox("Çeviriyi orijinal yazının üstüne yaz")
-        self.chk_yerinde.setChecked(self.ayarlar.get("yerinde_goster", True))
-        self.cmb_mod.setToolTip("Otomatik: ekranda değişen yazıları kendisi bulur, diyalog kutusuna kilitlenir.\n"
-                                "Kutu modu: sadece seçtiğin bölgeyi okur (en hafif).")
-        self.cmb_filtre.setToolTip("Cümleler: can barı, skor, tek kelimelik HUD yazıları atlanır.")
-        self.chk_yerinde.setToolTip("Kapalıysa çeviriler tek bir pencerede gösterilir.")
-        form_m.addRow("Mod:", self.cmb_mod)
-        form_m.addRow("Neler çevrilsin:", self.cmb_filtre)
-        form_m.addRow("Yazı okuyucu (OCR):", self.cmb_ocr)
-        form_m.addRow("", self.chk_yerinde)
-        self.cmb_mod.currentIndexChanged.connect(lambda *_: self._kaynak_etiketini_guncelle())
-        duzen.addWidget(grp_mod)
+        self.cmb_ocr.addItem("Auto (use Windows OCR if available)", "auto")
+        self.cmb_ocr.addItem("Windows OCR — fastest, lightest on CPU", "windows")
+        self.cmb_ocr.addItem("Tesseract — works for every language, heavier", "tesseract")
+        self._select_data(self.cmb_ocr, self.settings.get("ocr_engine", "auto"))
+        self.chk_in_place = QCheckBox("Write the translation over the original text")
+        self.chk_in_place.setChecked(self.settings.get("draw_in_place", True))
+        self.cmb_mode.setToolTip("Auto: finds changing text on screen by itself and locks onto the dialogue box.\n"
+                                 "Box mode: reads only the region you select (lightest).")
+        self.cmb_filter.setToolTip("Sentences: health bars, scores and one-word HUD labels are skipped.")
+        self.chk_in_place.setToolTip("When off, translations are shown in a single window.")
+        form_m.addRow("Mode:", self.cmb_mode)
+        form_m.addRow("What to translate:", self.cmb_filter)
+        form_m.addRow("Text reader (OCR):", self.cmb_ocr)
+        form_m.addRow("", self.chk_in_place)
+        self.cmb_mode.currentIndexChanged.connect(lambda *_: self._update_source_label())
+        layout.addWidget(grp_mode)
 
-        # --- Ekran ---
-        grp_ekran = QGroupBox("Çevrilecek ekran")
-        satir_ekran = QHBoxLayout(grp_ekran)
-        self.cmb_ekran = QComboBox()
-        btn_yenile = QPushButton("⟳ Yenile")
-        btn_yenile.clicked.connect(self._ekranlari_doldur)
-        self.cmb_ekran.currentIndexChanged.connect(self._ekran_degisti)
-        satir_ekran.addWidget(self.cmb_ekran, 1)
-        satir_ekran.addWidget(btn_yenile)
-        duzen.addWidget(grp_ekran)
+        # --- Screen ---
+        grp_screen = QGroupBox("Screen to translate")
+        screen_row = QHBoxLayout(grp_screen)
+        self.cmb_screen = QComboBox()
+        btn_refresh = QPushButton("⟳ Refresh")
+        btn_refresh.clicked.connect(self._fill_screens)
+        self.cmb_screen.currentIndexChanged.connect(self._screen_changed)
+        screen_row.addWidget(self.cmb_screen, 1)
+        screen_row.addWidget(btn_refresh)
+        layout.addWidget(grp_screen)
 
-        # --- Performans ---
-        grp_perf = QGroupBox("Performans")
+        # --- Performance ---
+        grp_perf = QGroupBox("Performance")
         form_p = QFormLayout(grp_perf)
-        self.cmb_profil = QComboBox()
-        self.cmb_profil.addItems(list(PROFILLER) + ["Özel"])
-        self.spn_aralik = QSpinBox()
-        self.spn_aralik.setRange(150, 5000)
-        self.spn_aralik.setSingleStep(100)
-        self.spn_aralik.setSuffix(" ms")
-        self.spn_olcek = QDoubleSpinBox()
-        self.spn_olcek.setRange(0.5, 3.0)
-        self.spn_olcek.setSingleStep(0.25)
-        self.spn_olcek.setSuffix(" x")
-        self.spn_kararlilik = QSpinBox()
-        self.spn_kararlilik.setRange(1, 5)
-        self.spn_esik = QDoubleSpinBox()
-        self.spn_esik.setRange(0.0, 30.0)
-        self.spn_esik.setSingleStep(0.5)
-        self.spn_cekirdek = QSpinBox()
-        self.spn_cekirdek.setRange(1, 8)
-        form_p.addRow("Profil:", self.cmb_profil)
-        form_p.addRow("Tarama aralığı:", self.spn_aralik)
-        form_p.addRow("OCR büyütme (kalite):", self.spn_olcek)
-        form_p.addRow("Kararlılık (tarama):", self.spn_kararlilik)
-        form_p.addRow("Değişim eşiği:", self.spn_esik)
-        form_p.addRow("OCR çekirdek sayısı:", self.spn_cekirdek)
-        self.spn_aralik.setToolTip("Ekran ne sıklıkla okunsun. Büyük değer = daha az CPU, daha geç çeviri.")
-        self.spn_olcek.setToolTip("Görüntü OCR öncesi büyütülür. Küçük yazılarda 2x iyi; zayıf PC'de 1x.")
-        self.spn_kararlilik.setToolTip("Metin kaç tarama aynı kalınca çevrilsin (yazı animasyonlarını bekler).")
-        self.spn_esik.setToolTip("Ekran bu kadar az değiştiyse OCR atlanır. Büyük değer = daha az CPU.")
-        self.spn_cekirdek.setToolTip("Tesseract'ın kullanacağı çekirdek. 1 önerilir, oyunu yavaşlatmaz.")
-        self._perf_alanlarini_yukle()
-        self.cmb_profil.setCurrentText(self.ayarlar.get("performans_profili", "Orta"))
-        self.cmb_profil.currentTextChanged.connect(self._profil_degisti)
-        for w in (self.spn_aralik, self.spn_kararlilik, self.spn_cekirdek):
-            w.valueChanged.connect(self._ozel_yap)
-        for w in (self.spn_olcek, self.spn_esik):
-            w.valueChanged.connect(self._ozel_yap)
-        duzen.addWidget(grp_perf)
+        self.cmb_profile = QComboBox()
+        self.cmb_profile.addItems(list(PROFILES) + [CUSTOM_PROFILE])
+        self.spn_interval = QSpinBox()
+        self.spn_interval.setRange(150, 5000)
+        self.spn_interval.setSingleStep(100)
+        self.spn_interval.setSuffix(" ms")
+        self.spn_scale = QDoubleSpinBox()
+        self.spn_scale.setRange(0.5, 3.0)
+        self.spn_scale.setSingleStep(0.25)
+        self.spn_scale.setSuffix(" x")
+        self.spn_stability = QSpinBox()
+        self.spn_stability.setRange(1, 5)
+        self.spn_threshold = QDoubleSpinBox()
+        self.spn_threshold.setRange(0.0, 30.0)
+        self.spn_threshold.setSingleStep(0.5)
+        self.spn_threads = QSpinBox()
+        self.spn_threads.setRange(1, 8)
+        form_p.addRow("Profile:", self.cmb_profile)
+        form_p.addRow("Scan interval:", self.spn_interval)
+        form_p.addRow("OCR upscaling (quality):", self.spn_scale)
+        form_p.addRow("Stability (scans):", self.spn_stability)
+        form_p.addRow("Change threshold:", self.spn_threshold)
+        form_p.addRow("OCR CPU cores:", self.spn_threads)
+        self.spn_interval.setToolTip("How often the screen is read. Higher = less CPU, slower translation.")
+        self.spn_scale.setToolTip("The image is enlarged before OCR. 2x is good for small text; 1x on weak PCs.")
+        self.spn_stability.setToolTip("How many scans the text must stay the same before it is translated "
+                                      "(waits for text animations).")
+        self.spn_threshold.setToolTip("OCR is skipped if the screen changed less than this. Higher = less CPU.")
+        self.spn_threads.setToolTip("CPU cores Tesseract may use. 1 is recommended and won't slow the game.")
+        self._load_perf_fields()
+        self.cmb_profile.setCurrentText(self.settings.get("performance_profile", "Medium"))
+        self.cmb_profile.currentTextChanged.connect(self._profile_changed)
+        for w in (self.spn_interval, self.spn_stability, self.spn_threads):
+            w.valueChanged.connect(self._make_custom)
+        for w in (self.spn_scale, self.spn_threshold):
+            w.valueChanged.connect(self._make_custom)
+        layout.addWidget(grp_perf)
 
-        self.lbl_kaynak = QLabel()
-        self.lbl_kaynak.setObjectName("kaynak")
-        duzen.addWidget(self.lbl_kaynak)
+        self.lbl_source = QLabel()
+        self.lbl_source.setObjectName("source")
+        layout.addWidget(self.lbl_source)
 
-        satir = QHBoxLayout()
-        self.btn_blok = QPushButton("🔍  Kutu seç (isteğe bağlı)")
-        self.btn_basla = QPushButton("▶  Başlat / Uygula")
-        self.btn_basla.setObjectName("birincil")
-        satir.addWidget(self.btn_blok)
-        satir.addWidget(self.btn_basla)
-        duzen.addLayout(satir)
+        row = QHBoxLayout()
+        self.btn_box = QPushButton("🔍  Select box (optional)")
+        self.btn_start = QPushButton("▶  Start / Apply")
+        self.btn_start.setObjectName("primary")
+        row.addWidget(self.btn_box)
+        row.addWidget(self.btn_start)
+        layout.addLayout(row)
 
-        satir2 = QHBoxLayout()
-        self.btn_duraklat = QPushButton("⏸  Duraklat")
-        self.btn_gizle = QPushButton("👁  Overlay")
-        self.btn_cikis = QPushButton("Çıkış")
-        self.btn_cikis.setObjectName("tehlike")
-        for b in (self.btn_duraklat, self.btn_gizle, self.btn_cikis):
-            satir2.addWidget(b)
-        duzen.addLayout(satir2)
+        row2 = QHBoxLayout()
+        self.btn_pause = QPushButton("⏸  Pause")
+        self.btn_hide = QPushButton("👁  Overlay")
+        self.btn_quit = QPushButton("Quit")
+        self.btn_quit.setObjectName("danger")
+        for b in (self.btn_pause, self.btn_hide, self.btn_quit):
+            row2.addWidget(b)
+        layout.addLayout(row2)
 
-        self.lbl_durum = QLabel("Hazır")
-        self.lbl_durum.setObjectName("durum")
-        self.lbl_durum.setWordWrap(True)
-        duzen.addWidget(self.lbl_durum)
-        duzen.addWidget(QLabel("Son okunan metin:"))
-        self.txt_orijinal = QTextEdit()
-        self.txt_orijinal.setReadOnly(True)
-        duzen.addWidget(self.txt_orijinal)
+        self.lbl_status = QLabel("Ready")
+        self.lbl_status.setObjectName("status")
+        self.lbl_status.setWordWrap(True)
+        layout.addWidget(self.lbl_status)
+        layout.addWidget(QLabel("Last text read:"))
+        self.txt_original = QTextEdit()
+        self.txt_original.setReadOnly(True)
+        layout.addWidget(self.txt_original)
 
-        self.btn_blok.clicked.connect(self.blok_sec)
-        self.btn_basla.clicked.connect(self.baslat)
-        self.btn_duraklat.clicked.connect(self.duraklat_degistir)
-        self.btn_gizle.clicked.connect(self.overlay_degistir)
-        self.btn_cikis.clicked.connect(self.close)
+        self.btn_box.clicked.connect(self.select_box)
+        self.btn_start.clicked.connect(self.start)
+        self.btn_pause.clicked.connect(self.toggle_pause)
+        self.btn_hide.clicked.connect(self.toggle_overlay)
+        self.btn_quit.clicked.connect(self.close)
 
-        self._kisayollari_kur()
-        self._ekranlari_doldur()
-        self._kaynak_etiketini_guncelle()
+        self._setup_hotkeys()
+        self._fill_screens()
+        self._update_source_label()
 
-        if not OcrMotoru.tesseract_var_mi() and not WINRT_VAR:
-            QMessageBox.warning(self, "Tesseract bulunamadı",
-                                "Tesseract OCR kurulu değil ya da PATH'te yok.\n"
-                                "Windows: https://github.com/UB-Mannheim/tesseract/wiki adresinden kur,\n"
-                                "sonra config.json içindeki 'tesseract_yolu' alanına\n"
-                                "C:\\Program Files\\Tesseract-OCR\\tesseract.exe yolunu yaz.")
+        if not OcrEngine.tesseract_available() and not WINRT_AVAILABLE:
+            QMessageBox.warning(self, "Tesseract not found",
+                                "Tesseract OCR is not installed or not on PATH.\n"
+                                "Windows: install it from https://github.com/UB-Mannheim/tesseract/wiki,\n"
+                                "then put C:\\Program Files\\Tesseract-OCR\\tesseract.exe\n"
+                                "into the 'tesseract_path' field of config.json.")
 
-    # ---------- Kısayollar ----------
-    def _kisayollari_kur(self):
+    # ---------- Hotkeys ----------
+    def _setup_hotkeys(self):
         if keyboard is None:
             return
-        self.kopru = KisayolKoprusu()
-        self.kopru.blok_sec.connect(self.blok_sec)
-        self.kopru.duraklat.connect(self.duraklat_degistir)
-        self.kopru.overlay_gizle.connect(self.overlay_degistir)
-        self.kopru.cikis.connect(self.close)
-        k = self.ayarlar["kisayollar"]
+        self.bridge = HotkeyBridge()
+        self.bridge.select_box.connect(self.select_box)
+        self.bridge.pause.connect(self.toggle_pause)
+        self.bridge.toggle_overlay.connect(self.toggle_overlay)
+        self.bridge.quit.connect(self.close)
+        keys = self.settings["hotkeys"]
         try:
-            for ad in ("blok_sec", "duraklat", "overlay_gizle", "cikis"):
-                keyboard.add_hotkey(k[ad], getattr(self.kopru, ad).emit)
+            for name in ("select_box", "pause", "toggle_overlay", "quit"):
+                keyboard.add_hotkey(keys[name], getattr(self.bridge, name).emit)
         except Exception as e:
-            self.lbl_durum.setText(f"Kısayollar kurulamadı: {e}")
+            self.lbl_status.setText(f"Could not set up hotkeys: {e}")
 
-    # ---------- Ayarlar ----------
-    def _formu_ayarlara_yaz(self):
-        motor = self.cmb_motor.currentData()
-        self.ayarlar["ceviri_motoru"] = "google" if motor == "google" else "claude"
-        if motor != "google":
-            self.ayarlar["claude_model"] = motor
-        self.ayarlar["overlay"]["orijinali_goster"] = self.chk_orijinal.isChecked()
-        self.ayarlar["hedef_dil"] = self.cmb_hedef_dil.currentData()
-        self.ayarlar["ocr_dili"] = self.cmb_kaynak_dil.currentData()
-        self.ayarlar["performans_profili"] = self.cmb_profil.currentText()
-        self.ayarlar["tarama_araligi_ms"] = self.spn_aralik.value()
-        self.ayarlar["olcek"] = self.spn_olcek.value()
-        self.ayarlar["kararlilik_sayisi"] = self.spn_kararlilik.value()
-        self.ayarlar["degisim_esigi"] = self.spn_esik.value()
-        self.ayarlar["ocr_is_parcacigi"] = self.spn_cekirdek.value()
-        self.ayarlar["anthropic_api_key"] = self.txt_api.text().strip()
-        self.ayarlar["calisma_modu"] = self.cmb_mod.currentData()
-        self.ayarlar["yazi_filtresi"] = self.cmb_filtre.currentData()
-        self.ayarlar["ocr_motoru"] = self.cmb_ocr.currentData()
-        self.ayarlar["yerinde_goster"] = self.chk_yerinde.isChecked()
-        self.ayarlar["aktif_sozluk"] = self.cmb_sozluk.currentData() or ""
-        self.ayarlar["son_hedef"] = self.hedef.sozluk() if self.hedef else None
-        self.ayarlar["son_bolge"] = self.bolge
-        ayarlari_kaydet(self.ayarlar)
+    # ---------- Settings ----------
+    def _save_form(self):
+        engine = self.cmb_engine.currentData()
+        self.settings["translation_engine"] = "google" if engine == "google" else "claude"
+        if engine != "google":
+            self.settings["claude_model"] = engine
+        self.settings["overlay"]["show_original"] = self.chk_original.isChecked()
+        self.settings["target_language"] = self.cmb_target_lang.currentData()
+        self.settings["ocr_language"] = self.cmb_source_lang.currentData()
+        self.settings["performance_profile"] = self.cmb_profile.currentText()
+        self.settings["scan_interval_ms"] = self.spn_interval.value()
+        self.settings["ocr_scale"] = self.spn_scale.value()
+        self.settings["stability_count"] = self.spn_stability.value()
+        self.settings["change_threshold"] = self.spn_threshold.value()
+        self.settings["ocr_threads"] = self.spn_threads.value()
+        self.settings["anthropic_api_key"] = self.txt_api.text().strip()
+        self.settings["mode"] = self.cmb_mode.currentData()
+        self.settings["text_filter"] = self.cmb_filter.currentData()
+        self.settings["ocr_engine"] = self.cmb_ocr.currentData()
+        self.settings["draw_in_place"] = self.chk_in_place.isChecked()
+        self.settings["active_glossary"] = self.cmb_glossary.currentData() or ""
+        self.settings["last_target"] = self.target.to_dict() if self.target else None
+        self.settings["last_region"] = self.region
+        save_settings(self.settings)
 
-    def _sozlukleri_doldur(self):
-        self.cmb_sozluk.clear()
-        self.cmb_sozluk.addItem("Kullanma", "")
-        for ad, terimler in sorted(self.ayarlar.get("terim_sozlukleri", {}).items()):
-            self.cmb_sozluk.addItem(f"{ad} ({len(terimler)} terim)", ad)
-        self._combo_sec(self.cmb_sozluk, self.ayarlar.get("aktif_sozluk", ""))
+    def _fill_glossaries(self):
+        self.cmb_glossary.clear()
+        self.cmb_glossary.addItem("None", "")
+        for name, terms in sorted(self.settings.get("glossaries", {}).items()):
+            self.cmb_glossary.addItem(f"{name} ({len(terms)} term{'' if len(terms) == 1 else 's'})", name)
+        self._select_data(self.cmb_glossary, self.settings.get("active_glossary", ""))
 
-    def _sozlugu_duzenle(self):
-        pencere = SozlukPenceresi(self.ayarlar.get("terim_sozlukleri", {}),
-                                  self.cmb_sozluk.currentData() or "", self)
-        if not pencere.exec_():
+    def _edit_glossary(self):
+        dialog = GlossaryDialog(self.settings.get("glossaries", {}), self.cmb_glossary.currentData() or "", self)
+        if not dialog.exec_():
             return
-        self.ayarlar["terim_sozlukleri"] = pencere.sozlukler
-        self.ayarlar["aktif_sozluk"] = pencere.secili
-        self._sozlukleri_doldur()
-        self._formu_ayarlara_yaz()
-        if self.isci and self.isci.isRunning():
-            self.baslat()  # yeni sözlükle çeviriye devam et
-        self.lbl_durum.setText("Terim sözlüğü kaydedildi")
+        self.settings["glossaries"] = dialog.glossaries
+        self.settings["active_glossary"] = dialog.selected
+        self._fill_glossaries()
+        self._save_form()
+        if self.worker and self.worker.isRunning():
+            self.start()  # continue translating with the new glossary
+        self.lbl_status.setText("Glossary saved")
 
-    def _kaynak_etiketini_guncelle(self):
-        kaynak = self.hedef.ad if self.hedef else "seçilmedi"
-        if self._otomatik_mi():
-            bolge = "otomatik (kutu seçmene gerek yok)"
+    def _update_source_label(self):
+        source = self.target.name if self.target else "not selected"
+        if self._is_auto():
+            region = "automatic (no box needed)"
         else:
-            bolge = (f"{self.bolge['width']}x{self.bolge['height']} @ ({self.bolge['left']},{self.bolge['top']})"
-                     if self.bolge else "seçilmedi")
-        self.lbl_kaynak.setText(f"Kaynak: {kaynak}\nMetin bölgesi: {bolge}")
+            region = (f"{self.region['width']}x{self.region['height']} @ ({self.region['left']},{self.region['top']})"
+                      if self.region else "not selected")
+        self.lbl_source.setText(f"Source: {source}\nText region: {region}")
 
-    def _otomatik_mi(self):
-        return getattr(self, "cmb_mod", None) is not None and self.cmb_mod.currentData() == "otomatik"
+    def _is_auto(self):
+        return getattr(self, "cmb_mode", None) is not None and self.cmb_mode.currentData() == "auto"
 
-    # ---------- Akış ----------
+    # ---------- Flow ----------
     @staticmethod
-    def _combo_sec(cmb, veri):
-        i = cmb.findData(veri)
+    def _select_data(cmb, data):
+        i = cmb.findData(data)
         if i >= 0:
             cmb.setCurrentIndex(i)
 
-    def _ekranlari_doldur(self):
-        self.hedefler = hedefleri_listele()
-        self.cmb_ekran.blockSignals(True)
-        self.cmb_ekran.clear()
-        secili = 0
-        for i, h in enumerate(self.hedefler):
-            self.cmb_ekran.addItem(h.ad)
-            if self.hedef and h.tur == self.hedef.tur and h.monitor_no == self.hedef.monitor_no \
-                    and h.pencere_basligi == self.hedef.pencere_basligi:
-                secili = i
-        self.cmb_ekran.setCurrentIndex(secili)
-        self.cmb_ekran.blockSignals(False)
-        if self.hedefler:
-            self.hedef = self.hedefler[secili]
-        self._kaynak_etiketini_guncelle()
+    def _fill_screens(self):
+        self.targets = list_targets()
+        self.cmb_screen.blockSignals(True)
+        self.cmb_screen.clear()
+        selected = 0
+        for i, t in enumerate(self.targets):
+            self.cmb_screen.addItem(t.name)
+            if self.target and t.kind == self.target.kind and t.monitor_no == self.target.monitor_no \
+                    and t.window_title == self.target.window_title:
+                selected = i
+        self.cmb_screen.setCurrentIndex(selected)
+        self.cmb_screen.blockSignals(False)
+        if self.targets:
+            self.target = self.targets[selected]
+        self._update_source_label()
 
-    def _ekran_degisti(self, i):
-        if 0 <= i < len(self.hedefler):
-            yeni = self.hedefler[i]
-            if self.hedef != yeni:
-                self.hedef = yeni
-                self.bolge = None  # eski bölge başka ekrana ait
-                self._kaynak_etiketini_guncelle()
+    def _screen_changed(self, i):
+        if 0 <= i < len(self.targets):
+            new = self.targets[i]
+            if self.target != new:
+                self.target = new
+                self.region = None  # the old region belongs to another screen
+                self._update_source_label()
 
-    def _perf_alanlarini_yukle(self, kaynak=None):
-        a = kaynak or self.ayarlar
-        for w in (self.spn_aralik, self.spn_olcek, self.spn_kararlilik, self.spn_esik, self.spn_cekirdek):
+    def _load_perf_fields(self, source=None):
+        s = source or self.settings
+        fields = (self.spn_interval, self.spn_scale, self.spn_stability, self.spn_threshold, self.spn_threads)
+        for w in fields:
             w.blockSignals(True)
-        self.spn_aralik.setValue(int(a["tarama_araligi_ms"]))
-        self.spn_olcek.setValue(float(a["olcek"]))
-        self.spn_kararlilik.setValue(int(a["kararlilik_sayisi"]))
-        self.spn_esik.setValue(float(a["degisim_esigi"]))
-        self.spn_cekirdek.setValue(int(a["ocr_is_parcacigi"]))
-        for w in (self.spn_aralik, self.spn_olcek, self.spn_kararlilik, self.spn_esik, self.spn_cekirdek):
+        self.spn_interval.setValue(int(s["scan_interval_ms"]))
+        self.spn_scale.setValue(float(s["ocr_scale"]))
+        self.spn_stability.setValue(int(s["stability_count"]))
+        self.spn_threshold.setValue(float(s["change_threshold"]))
+        self.spn_threads.setValue(int(s["ocr_threads"]))
+        for w in fields:
             w.blockSignals(False)
 
-    def _profil_degisti(self, ad):
-        if ad in PROFILLER:
-            self._perf_alanlarini_yukle(PROFILLER[ad])
+    def _profile_changed(self, name):
+        if name in PROFILES:
+            self._load_perf_fields(PROFILES[name])
 
-    def _ozel_yap(self, *_):
-        self.cmb_profil.blockSignals(True)
-        self.cmb_profil.setCurrentText("Özel")
-        self.cmb_profil.blockSignals(False)
+    def _make_custom(self, *_):
+        self.cmb_profile.blockSignals(True)
+        self.cmb_profile.setCurrentText(CUSTOM_PROFILE)
+        self.cmb_profile.blockSignals(False)
 
-    def _orijinal_degisti(self, deger):
-        self.overlay.orijinali_goster = deger
-        self.overlay.orijinal.setVisible(deger)
+    def _original_toggled(self, value):
+        self.overlay.show_original = value
+        self.overlay.original.setVisible(value)
         self.overlay.adjustSize()
 
-    def _dil_paketi_kontrol(self):
-        """Seçilen oyun dili için OCR paketi kurulu mu? (Windows OCR kullanılacaksa onun paketi yeter.)"""
-        dil = self.cmb_kaynak_dil.currentData()
-        ocr_secimi = self.cmb_ocr.currentData()
-        if ocr_secimi != "tesseract" and WindowsOcr.olustur(dil) is not None:
+    def _check_language_pack(self):
+        """Is the OCR pack for the selected game language installed? (Windows OCR's pack is enough if it's used.)"""
+        lang = self.cmb_source_lang.currentData()
+        ocr_choice = self.cmb_ocr.currentData()
+        if ocr_choice != "tesseract" and WindowsOcr.create(lang) is not None:
             return True
-        if ocr_secimi == "windows":
-            mesaj = ("Windows OCR bu bilgisayarda kullanılamıyor." if not WINRT_VAR else
-                     "Windows'ta bu dilin OCR paketi kurulu değil.\nAyarlar > Zaman ve dil > Dil ve bölge > "
-                     "dili ekle (Optik karakter tanıma dahil).")
-            QMessageBox.information(self, "Windows OCR", mesaj + "\n\nŞimdilik Tesseract kullanılacak.")
-        kurulu = OcrMotoru.kurulu_diller()
-        if kurulu and dil not in kurulu:
-            QMessageBox.warning(self, "Dil paketi eksik",
-                                f"Tesseract için '{dil}' dil paketi kurulu değil.\n"
-                                f"Kurulu olanlar: {', '.join(sorted(kurulu))}\n\n"
-                                f"https://github.com/tesseract-ocr/tessdata_fast adresinden {dil}.traineddata "
-                                "dosyasını indirip Tesseract'ın 'tessdata' klasörüne koy.")
+        if ocr_choice == "windows":
+            message = ("Windows OCR is not available on this computer." if not WINRT_AVAILABLE else
+                       "The OCR pack for this language is not installed in Windows.\nSettings > Time & language > "
+                       "Language & region > add the language (including Optical character recognition).")
+            QMessageBox.information(self, "Windows OCR", message + "\n\nTesseract will be used for now.")
+        installed = OcrEngine.installed_languages()
+        if installed and lang not in installed:
+            QMessageBox.warning(self, "Language pack missing",
+                                f"The Tesseract language pack '{lang}' is not installed.\n"
+                                f"Installed: {', '.join(sorted(installed))}\n\n"
+                                f"Download {lang}.traineddata from https://github.com/tesseract-ocr/tessdata_fast "
+                                "and put it into Tesseract's 'tessdata' folder.")
             return False
         return True
 
-    def blok_sec(self):
-        if self.hedef is None:
-            QMessageBox.warning(self, "Ekran yok", "Önce çevrilecek ekranı seç.")
+    def select_box(self):
+        if self.target is None:
+            QMessageBox.warning(self, "No screen", "Choose the screen to translate first.")
             return
-        if not self._dil_paketi_kontrol():
+        if not self._check_language_pack():
             return
-        self._formu_ayarlara_yaz()
-        self.lbl_durum.setText("Metin blokları aranıyor...")
+        self._save_form()
+        self.lbl_status.setText("Looking for text blocks...")
         QApplication.processEvents()
         try:
-            self.secici = BlokSeciciPencere.olustur(self.ayarlar, self.hedef, [self, self.overlay])
+            self.selector = BlockSelectorWindow.create(self.settings, self.target, [self, self.overlay])
         except Exception as e:
-            QMessageBox.critical(self, "Hata", f"Blok bulunamadı: {e}")
+            QMessageBox.critical(self, "Error", f"No blocks found: {e}")
             return
-        self.secici.bolge_secildi.connect(self._bolge_secildi)
-        self.secici.show()
-        self.secici.activateWindow()
-        self.lbl_durum.setText("Bir metin bloğu seç")
+        self.selector.region_selected.connect(self._region_selected)
+        self.selector.show()
+        self.selector.activateWindow()
+        self.lbl_status.setText("Select a text block")
 
-    def _bolge_secildi(self, bolge):
-        self.bolge = bolge
-        self._combo_sec(self.cmb_mod, "kutu")   # kutu seçildiyse kullanıcı kutu modunu istiyor
-        if self.isci and not isinstance(self.isci, CeviriIscisi):
-            self._isciyi_durdur()
-        self._kaynak_etiketini_guncelle()
-        self._formu_ayarlara_yaz()
-        self.overlay.bolgenin_altina_yerles(bolge, QApplication.screenAt(self.overlay.pos()) or QApplication.primaryScreen())
-        if self.isci and self.isci.isRunning():
-            self.isci.bolgeyi_degistir(bolge)
+    def _region_selected(self, region):
+        self.region = region
+        self._select_data(self.cmb_mode, "box")   # selecting a box means the user wants box mode
+        if self.worker and not isinstance(self.worker, TranslationWorker):
+            self._stop_worker()
+        self._update_source_label()
+        self._save_form()
+        self.overlay.place_below(region, QApplication.screenAt(self.overlay.pos()) or QApplication.primaryScreen())
+        if self.worker and self.worker.isRunning():
+            self.worker.set_region(region)
         else:
-            self.baslat()
+            self.start()
 
-    def baslat(self):
-        if self._otomatik_mi():
-            self._otomatik_baslat()
+    def start(self):
+        if self._is_auto():
+            self._start_auto()
             return
-        if not self.bolge:
-            self.blok_sec()
+        if not self.region:
+            self.select_box()
             return
-        if not self._dil_paketi_kontrol():
+        if not self._check_language_pack():
             return
-        self._formu_ayarlara_yaz()
-        self._isciyi_durdur()
+        self._save_form()
+        self._stop_worker()
         self.overlay.show()
-        self.isci = CeviriIscisi(self.ayarlar, self.bolge)
-        self.isci.ceviri_hazir.connect(self._ceviri_geldi)
-        self.isci.durum.connect(self.lbl_durum.setText)
-        self.isci.start()
-        self.duraklatildi = False
-        self.btn_duraklat.setText("⏸  Duraklat")
+        self.worker = TranslationWorker(self.settings, self.region)
+        self.worker.translation_ready.connect(self._translation_arrived)
+        self.worker.status.connect(self.lbl_status.setText)
+        self.worker.start()
+        self.paused = False
+        self.btn_pause.setText("⏸  Pause")
 
-    def _otomatik_baslat(self):
-        if self.hedef is None:
-            QMessageBox.warning(self, "Ekran yok", "Önce çevrilecek ekranı seç.")
+    def _start_auto(self):
+        if self.target is None:
+            QMessageBox.warning(self, "No screen", "Choose the screen to translate first.")
             return
-        if not self._dil_paketi_kontrol():
+        if not self._check_language_pack():
             return
-        self._formu_ayarlara_yaz()
-        self._isciyi_durdur()
-        if self.chk_yerinde.isChecked():
+        self._save_form()
+        self._stop_worker()
+        if self.chk_in_place.isChecked():
             self.overlay.hide()
-            self.yerinde.show()
+            self.in_place.show()
         else:
-            self.yerinde.hide()
+            self.in_place.hide()
             self.overlay.show()
-        self.isci = OtomatikCeviriIscisi(self.ayarlar, self.hedef)
-        self.isci.bloklar_hazir.connect(self._bloklar_geldi)
-        self.isci.alan_degisti.connect(self.yerinde.konumla)
-        self.isci.durum.connect(self.lbl_durum.setText)
-        self._haric_guncelle()
-        self.isci.start()
-        if not hasattr(self, "_haric_zamanlayici"):
-            self._haric_zamanlayici = QTimer(self)
-            self._haric_zamanlayici.timeout.connect(self._haric_guncelle)
-        self._haric_zamanlayici.start(1000)
-        self.duraklatildi = False
-        self.btn_duraklat.setText("⏸  Duraklat")
+        self.worker = AutoTranslationWorker(self.settings, self.target)
+        self.worker.blocks_ready.connect(self._blocks_arrived)
+        self.worker.area_changed.connect(self.in_place.set_area)
+        self.worker.status.connect(self.lbl_status.setText)
+        self._update_excluded()
+        self.worker.start()
+        if not hasattr(self, "_excluded_timer"):
+            self._excluded_timer = QTimer(self)
+            self._excluded_timer.timeout.connect(self._update_excluded)
+        self._excluded_timer.start(1000)
+        self.paused = False
+        self.btn_pause.setText("⏸  Pause")
 
-    def _haric_guncelle(self):
-        """Kendi pencerelerimizin yerini işçiye bildir; oradaki yazılar çevrilmesin."""
-        if not isinstance(self.isci, OtomatikCeviriIscisi):
+    def _update_excluded(self):
+        """Tell the worker where our own windows are, so the text on them isn't translated."""
+        if not isinstance(self.worker, AutoTranslationWorker):
             return
-        alanlar = []
+        areas = []
         if self.isVisible() and not self.isMinimized():
             g = self.frameGeometry()
-            alanlar.append((g.x(), g.y(), g.width(), g.height()))
-        if self.overlay.isVisible() and not self.overlay.yakalamadan_gizli:
+            areas.append((g.x(), g.y(), g.width(), g.height()))
+        if self.overlay.isVisible() and not self.overlay.hidden_from_capture:
             g = self.overlay.geometry()
-            alanlar.append((g.x(), g.y(), g.width(), g.height()))
-        if self.yerinde.isVisible() and not self.yerinde.yakalamadan_gizli:
-            alanlar.extend(self.yerinde.etiket_alanlari())
-        self.isci.haric_alanlar = alanlar
+            areas.append((g.x(), g.y(), g.width(), g.height()))
+        if self.in_place.isVisible() and not self.in_place.hidden_from_capture:
+            areas.extend(self.in_place.label_areas())
+        self.worker.excluded_areas = areas
 
-    def _bloklar_geldi(self, bloklar):
-        if bloklar:
-            self.txt_orijinal.setPlainText("\n\n".join(b["orijinal"] for b in bloklar))
-        if self.chk_yerinde.isChecked():
-            self.yerinde.bloklari_goster(bloklar)
-        elif bloklar:
-            # Tek pencere: önce diyalog kutusu, sonra en son çevrilen
-            b = max(bloklar, key=lambda b: (b["diyalog"], b["zaman"]))
-            self.overlay.metni_guncelle(b["ceviri"], b["orijinal"])
+    def _blocks_arrived(self, blocks):
+        if blocks:
+            self.txt_original.setPlainText("\n\n".join(b["original"] for b in blocks))
+        if self.chk_in_place.isChecked():
+            self.in_place.show_blocks(blocks)
+        elif blocks:
+            # Single window: the dialogue box first, then the latest translation
+            b = max(blocks, key=lambda b: (b["dialogue"], b["time"]))
+            self.overlay.set_text(b["translation"], b["original"])
 
-    def _ceviri_geldi(self, orijinal, ceviri):
-        self.txt_orijinal.setPlainText(orijinal)
-        self.overlay.metni_guncelle(ceviri, orijinal)
+    def _translation_arrived(self, original, translation):
+        self.txt_original.setPlainText(original)
+        self.overlay.set_text(translation, original)
 
-    def duraklat_degistir(self):
-        if not self.isci:
+    def toggle_pause(self):
+        if not self.worker:
             return
-        self.duraklatildi = not self.duraklatildi
-        self.isci.duraklat(self.duraklatildi)
-        self.btn_duraklat.setText("▶  Devam et" if self.duraklatildi else "⏸  Duraklat")
-        self.lbl_durum.setText("Duraklatıldı" if self.duraklatildi else "Çeviri aktif")
+        self.paused = not self.paused
+        self.worker.pause(self.paused)
+        self.btn_pause.setText("▶  Resume" if self.paused else "⏸  Pause")
+        self.lbl_status.setText("Paused" if self.paused else "Translation active")
 
-    def overlay_degistir(self):
-        hedef = self.yerinde if isinstance(self.isci, OtomatikCeviriIscisi) and self.chk_yerinde.isChecked() \
+    def toggle_overlay(self):
+        target = self.in_place if isinstance(self.worker, AutoTranslationWorker) and self.chk_in_place.isChecked() \
             else self.overlay
-        hedef.setVisible(not hedef.isVisible())
+        target.setVisible(not target.isVisible())
 
-    def _isciyi_durdur(self):
-        if self.isci:
-            self.isci.durdur()
-            self.isci.wait(3000)
-            self.isci = None
-        self.yerinde.temizle()
-        self.yerinde.hide()
+    def _stop_worker(self):
+        if self.worker:
+            self.worker.stop()
+            self.worker.wait(3000)
+            self.worker = None
+        self.in_place.clear()
+        self.in_place.hide()
 
     def closeEvent(self, e):
-        self._formu_ayarlara_yaz()
-        self._isciyi_durdur()
+        self._save_form()
+        self._stop_worker()
         if keyboard is not None:
             try:
                 keyboard.unhook_all_hotkeys()
             except Exception:
                 pass
         self.overlay.close()
-        self.yerinde.close()
+        self.in_place.close()
         e.accept()
         QApplication.quit()
 
@@ -535,8 +539,8 @@ class KontrolPaneli(QWidget):
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    app.setStyleSheet(KOYU_TEMA)
-    panel = KontrolPaneli()
+    app.setStyleSheet(DARK_THEME)
+    panel = ControlPanel()
     panel.show()
     sys.exit(app.exec_())
 

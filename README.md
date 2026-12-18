@@ -1,137 +1,147 @@
-# 🎮 Oyun Çevirmeni
+# 🎮 Game Translator AI
 
-Oyun oynarken ekrandaki yazıları (diyalog, görev metni, menü) okuyup **anında istediğin dile** çeviren,
-oyunun üstünde duran şeffaf bir çeviri penceresi. Overlay tıklamaları oyuna geçirir, oyunu engellemez.
+A transparent translation overlay that reads the text on your game screen (dialogue, quest text, menus) and
+**instantly translates it into the language you choose**. The overlay passes clicks through to the game, so it
+never gets in the way.
 
-## Özellikler
-- **29 dil**: oyunun dilini ve çeviri dilini listeden seç (Türkçe, İngilizce, Japonca, Korece, Çince, Rusça...)
-- **Ekran seçimi**: birden çok monitör varsa hangisinin çevrileceğini seç (Windows'ta pencere de seçilebilir)
-- **Otomatik mod (varsayılan)**: kutu seçmene gerek yok. Ekrandaki yazıları kendisi bulur, çevirisini yazının tam
-  üstüne yazar. Diyalog kutusunu kendisi fark edip ona kilitlenir; can barı, skor gibi HUD yazılarını atlar
-- **Kutu modu (isteğe bağlı)**: sadece seçtiğin bölgeyi çevirir (en hafif yöntem)
-- **Windows OCR**: Windows'un kendi yazı okuyucusu varsa onu kullanır; Tesseract'tan çok daha hızlı ve hafif
-- **Çeviri motorları**: Google Translate (ücretsiz) veya Claude AI (Haiku hızlı / Sonnet en doğal çeviri)
-- **Kaliteli çeviri**: OCR satır kırılımları cümleye birleştirilir, Claude önceki replikleri bağlam olarak görür (isimler tutarlı kalır)
-- **Performans profilleri**: Düşük (zayıf PC) / Orta / Yüksek / Özel
-- Ekran değişmediyse OCR atlanır, Tesseract tek çekirdekle sınırlanır → oyunun FPS'i düşmez
-- Global kısayollar, ayarlar `config.json` içinde saklanır
+## Features
+- **29 languages**: pick the game's language and the language to translate into (English, Turkish, Japanese,
+  Korean, Chinese, Russian...)
+- **Screen selection**: with several monitors, choose which one to translate (on Windows a single window works too)
+- **Auto mode (default)**: no box to select. It finds the text on screen by itself and writes the translation
+  right over it. It notices the dialogue box and locks onto it, and skips HUD text like health bars and scores
+- **Box mode (optional)**: translates only the region you select (the lightest option)
+- **Windows OCR**: uses Windows' own text reader when available; much faster and lighter than Tesseract
+- **Translation engines**: Google Translate (free) or Claude AI (Haiku: fast / Sonnet: most natural)
+- **Quality translation**: OCR line breaks are joined into sentences, and Claude sees the previous lines as
+  context (names stay consistent)
+- **Per-game glossary**: decide how character, place and item names are translated
+- **Performance profiles**: Low (weak PC) / Medium / High / Custom
+- OCR is skipped when the screen hasn't changed and Tesseract is limited to one core, so the game's FPS doesn't drop
+- Global hotkeys; settings are stored in `config.json`
 
-## Kurulum (Windows)
-1. Python 3.10+ kur.
-2. **Tesseract OCR** kur: https://github.com/UB-Mannheim/tesseract/wiki
-   Kurulumda kullanacağın dilleri (ör. Japanese, Turkish) işaretle.
-   Sonradan dil eklemek için: https://github.com/tesseract-ocr/tessdata_fast → `xxx.traineddata` dosyasını
-   `C:\Program Files\Tesseract-OCR\tessdata` klasörüne koy.
-3. Tesseract PATH'te değilse `config.json` içine yaz:
-   `"tesseract_yolu": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"`
-4. Paketler: `pip install -r requirements.txt`
-5. Çalıştır: `python main.py`
+## Installation (Windows)
+The easiest way is the installer on the [Releases](../../releases) page: Python and Tesseract are bundled.
 
-Claude kullanacaksan https://console.anthropic.com adresinden API anahtarı alıp panele gir.
+To run from source:
+1. Install Python 3.10+.
+2. Install **Tesseract OCR**: https://github.com/UB-Mannheim/tesseract/wiki
+   Tick the languages you need during setup (e.g. Japanese, Turkish).
+   To add a language later, put `xxx.traineddata` from https://github.com/tesseract-ocr/tessdata_fast into
+   `C:\Program Files\Tesseract-OCR\tessdata`.
+3. If Tesseract is not on PATH, set it in `config.json`:
+   `"tesseract_path": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"`
+4. Packages: `pip install -r requirements.txt`
+5. Run: `python main.py`
 
-## Kullanım
-1. Oyunun dilini, çeviri dilini ve ekranı seç.
-2. **Başlat**'a bas. Hepsi bu: yeni çıkan yazılar okunur, çevirisi yazının üstünde belirir.
-3. İstersen **Kutu seç** ile sadece bir bölgeyi çevirtebilirsin (kutu modu).
+To use Claude, get an API key from https://console.anthropic.com and enter it in the panel.
 
-### Otomatik mod oyunu neden kasmıyor?
-| Hile | Ne yapar |
+## Usage
+1. Choose the game's language, the target language and the screen.
+2. Press **Start**. That's it: new text is read and its translation appears on top of it.
+3. If you like, use **Select box** to translate only one region (box mode).
+
+### Why doesn't auto mode slow the game down?
+| Trick | What it does |
 |---|---|
-| Değişim haritası | Ekran küçük bir ızgaraya bölünür; sadece **değişen** kısımlar okunur. Hiçbir şey değişmediyse OCR hiç çalışmaz |
-| Animasyon bastırma | Sürekli hareket eden yerler (3B sahne, efektler, video) tek başına okuma tetiklemez |
-| Diyalog kilidi | Aynı yerde yazısı birkaç kez değişen bölge diyalog kutusu sayılır; o bölge hızlı, ekranın geri kalanı birkaç saniyede bir okunur |
-| Piksel kararlılığı | Daktilo efekti bitene kadar beklenir; yarım cümle çevrilmez, aynı yazı iki kez okunmaz |
-| Windows OCR | Windows 10/11'in yerleşik OCR'ı çok hızlıdır ve neredeyse işlemci harcamaz |
+| Change map | The screen is split into a small grid; only the parts that **changed** are read. If nothing changed, OCR doesn't run at all |
+| Animation suppression | Constantly moving areas (3D scene, effects, video) never trigger a read on their own |
+| Dialogue lock | A region whose text changes several times in the same place counts as the dialogue box; it is read quickly, the rest of the screen only every few seconds |
+| Pixel stability | It waits for typewriter effects to finish; half sentences aren't translated and the same text isn't read twice |
+| Windows OCR | The built-in OCR of Windows 10/11 is very fast and uses almost no CPU |
 
-Testteki sahte oyun ekranında (hareketli arka plan + değişen diyaloglar) her karede tüm ekranı okumaya göre
-OCR'a giden piksel miktarı **%12** civarında kaldı.
+On the fake game screen in the tests (moving background + changing dialogue) the pixels sent to OCR stayed around
+**12%** of reading the whole screen every frame.
 
-**Windows OCR dil paketi:** İngilizce çoğu Windows'ta hazırdır. Japonca gibi başka bir dil için
-Ayarlar > Zaman ve dil > Dil ve bölge > dili ekle (Optik karakter tanıma seçili olsun). Paket yoksa
-uygulama otomatik olarak Tesseract'a geçer.
+**Windows OCR language packs:** English is preinstalled on most Windows systems. For another language such as
+Japanese, go to Settings > Time & language > Language & region > add the language (with Optical character
+recognition). Without the pack the app switches to Tesseract automatically.
 
-**Not:** Çeviri etiketleri ekran görüntüsünden gizlenir (uygulama kendi çevirisini tekrar okumasın diye).
-Bu yüzden OBS gibi yayın programlarında görünmezler. Yayında görünmesini istersen kutu modunu kullan
-veya "Çeviriyi orijinal yazının üstüne yaz" seçeneğini kapat.
+**Note:** Translation labels are hidden from screen capture (so the app doesn't read its own translation back).
+That is why they don't show up in streaming apps like OBS. If you want them on stream, use box mode or turn off
+"Write the translation over the original text".
 
-| Kısayol | İşlev |
+| Hotkey | Action |
 |---|---|
-| Ctrl+Shift+B | Kutu seç (kutu moduna geçer) |
-| Ctrl+Shift+P | Duraklat / devam |
-| Ctrl+Shift+H | Overlay gizle / göster |
-| Ctrl+Shift+Q | Çıkış |
+| Ctrl+Shift+B | Select box (switches to box mode) |
+| Ctrl+Shift+P | Pause / resume |
+| Ctrl+Shift+H | Hide / show overlay |
+| Ctrl+Shift+Q | Quit |
 
-## Performans ayarları
-| Ayar | Ne yapar | Zayıf PC için |
+## Per-game glossary
+In the panel, use **Glossary → 📖 Edit** to keep a list for each game (e.g. `Tarnished → Lekeli`,
+`Erdtree → Erdtree`). When a game is selected:
+- **Claude** always translates the terms found in the text exactly as you wrote them.
+- With **Google Translate** the terms are protected before translation and replaced with your translations afterwards.
+
+If you leave the translation empty or write the same word, the term stays untranslated. Glossaries are stored in
+`config.json`.
+
+## Performance settings
+| Setting | What it does | For weak PCs |
 |---|---|---|
-| Tarama aralığı | Ekran kaç ms'de bir okunur | 1500 ms |
-| OCR büyütme | Görüntü OCR öncesi büyütülür (küçük yazıda kalite artar) | 1.0x |
-| Kararlılık | Metin kaç tarama aynı kalınca çevrilir (yazı animasyonunu bekler) | 1 |
-| Değişim eşiği | Ekran bu kadar az değiştiyse OCR atlanır | 6 |
-| OCR çekirdek | Tesseract'ın kullandığı çekirdek | 1 |
+| Scan interval | How often (ms) the screen is read | 1500 ms |
+| OCR upscaling | The image is enlarged before OCR (better quality for small text) | 1.0x |
+| Stability | How many scans the text must stay the same before translating (waits for text animations) | 1 |
+| Change threshold | OCR is skipped if the screen changed less than this | 6 |
+| OCR CPU cores | Cores Tesseract may use | 1 |
 
-## İpuçları
-- Oyun **pencereli tam ekran (borderless)** modundayken overlay en iyi çalışır; özel tam ekran modunda bazı oyunlar overlay'i gizler.
-- Bazı oyunlarda global kısayollar için programı yönetici olarak çalıştırman gerekebilir.
+## Tips
+- The overlay works best when the game runs in **borderless windowed (fullscreen windowed)** mode; some games
+  hide overlays in exclusive fullscreen.
+- In some games you may need to run the app as administrator for global hotkeys.
 
-## Dosyalar
-`main.py` panel · `overlay.py` çeviri pencereleri · `secici.py` blok seçici · `ocr_motoru.py` OCR + blok kümeleme ·
-`otomatik.py` otomatik mod (değişim haritası, diyalog kilidi) · `win_ocr.py` Windows OCR ·
-`cevirmen.py` çeviri motorları · `isci.py` arka plan döngüsü · `yakalama.py` ekran yakalama ·
-`diller.py` diller ve profiller · `sozluk.py` / `sozluk_penceresi.py` terim sözlüğü · `tema.py` arayüz teması · `ayarlar.py` config
+## Files
+`main.py` control panel · `overlay.py` translation windows · `selector.py` block selector ·
+`ocr_engine.py` OCR + block clustering · `auto_mode.py` auto mode (change map, dialogue lock) ·
+`win_ocr.py` Windows OCR · `translator.py` translation engines · `worker.py` background loop ·
+`capture.py` screen capture · `languages.py` languages and profiles · `glossary.py` / `glossary_dialog.py` glossary ·
+`theme.py` UI theme · `settings.py` config
 
-## Windows .exe ve kurulum dosyası üretme
+## Building the Windows .exe and installer
 
-### Yol 1: GitHub Actions (önerilen, bilgisayarına bir şey kurman gerekmez)
-1. Bu klasörü GitHub reposuna yükle (`.github/workflows/windows-build.yml` dahil).
-2. Sürüm etiketi at: `git tag v1.0.0` ve `git push origin v1.0.0`
-3. GitHub otomatik olarak Windows'ta derler, Tesseract'ı ve 29 dilin OCR modelini içine gömer ve
-   **Releases** sayfasına şunları koyar:
-   - `OyunCevirmeni-Kurulum-1.0.0.exe` (kurulum sihirbazı, masaüstü kısayolu)
-   - `OyunCevirmeni-Tasinabilir-1.0.0.zip` (kurmadan çalışan sürüm)
-4. Etiket atmadan denemek için: Actions sekmesi → "Windows build" → **Run workflow**. Dosyalar o çalışmanın
-   "Artifacts" kısmına düşer.
+### Option 1: GitHub Actions (recommended, nothing to install)
+1. On GitHub, open **Releases → Draft a new release**, type a tag like `v1.1.0` (or `V1.1.0`) and publish.
+2. GitHub builds on Windows, bundles Tesseract and the OCR models of all 29 languages, and attaches these to the
+   release:
+   - `GameTranslatorAI-Setup-1.1.0.exe` (setup wizard with a desktop shortcut)
+   - `GameTranslatorAI-Portable-1.1.0.zip` (runs without installing)
+3. To try a build without a release: Actions tab → "Windows build" → **Run workflow**. The files appear under
+   that run's "Artifacts".
 
-### Yol 2: Kendi Windows bilgisayarında
+### Option 2: On your own Windows PC
 ```powershell
 choco install tesseract innosetup -y
 powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
-Çıktılar `dist\kurulum\` ve `dist\` klasöründe.
+The output is in `dist\installer\` and `dist\`.
 
-### Notlar
-- Kullanıcının Python veya Tesseract kurmasına gerek yok, hepsi pakette.
-- .exe olarak çalışırken ayarlar `%APPDATA%\OyunCevirmeni\config.json` içinde saklanır.
-- Sürümü değiştirmek için `ayarlar.py` içindeki `SURUM` değerini ve etiketi güncelle.
-- İmzasız .exe'lerde Windows SmartScreen "Bilinmeyen yayıncı" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır"
-  ile açılır. Uyarıyı tamamen kaldırmak için kod imzalama sertifikası gerekir.
-- itch.io için Releases'teki kurulum .exe'sini veya taşınabilir zip'i yüklemen yeterli.
+### Notes
+- Users don't need to install Python or Tesseract; everything is in the package.
+- When running as an .exe, settings are stored in `%APPDATA%\GameTranslatorAI\config.json`. Settings from the
+  first (Turkish-named) 1.0.0 build are imported automatically on first start.
+- To change the version, update `VERSION` in `settings.py` and the tag.
+- Windows SmartScreen may show an "Unknown publisher" warning for unsigned .exe files; open it with
+  "More info → Run anyway". Removing the warning completely requires a code signing certificate.
+- For itch.io, upload the installer .exe or the portable zip from Releases.
 
-## Oyuna özel terim sözlüğü
-Panelde **Terim sözlüğü → 📖 Düzenle** ile her oyun için bir liste tutabilirsin
-(ör. `Tarnished → Lekeli`, `Erdtree → Erdtree`). Listeden oyunu seçince:
-- **Claude**, metinde geçen terimleri her zaman senin yazdığın şekilde çevirir.
-- **Google Translate**'te terimler çeviriden önce korumaya alınır, çeviriden sonra senin karşılığınla değiştirilir.
+## Roadmap
+- [x] Game window / monitor selection
+- [x] Real-time screen capture
+- [x] OCR text extraction (Tesseract, smart block clustering)
+- [x] Desktop control panel
+- [x] AI translation (Claude) + free Google Translate
+- [x] Translation context memory (Claude sees recent lines, names stay consistent)
+- [x] Translation cache
+- [x] Real-time translation overlay on top of the game
+- [x] Multiple source and target languages (29 languages)
+- [x] Windows .exe, setup wizard and automatic Release
+- [x] Auto mode: finds text without a box, translates in place, Windows OCR
+- [x] Per-game glossary ("original → translation" list per game)
 
-Karşılığı boş bırakır ya da orijinalle aynı yazarsan terim çevrilmeden kalır. Sözlükler `config.json` içinde saklanır.
+## Legacy prototype
+The Tkinter + EasyOCR prototype from the first version of the repo lives in `legacy/` (its history is kept).
+The new app replaces it; `legacy/` is not part of the package.
 
-## Yol haritası
-- [x] Oyun penceresi / monitör seçimi
-- [x] Anlık ekran yakalama
-- [x] OCR ile yazı okuma (Tesseract, akıllı blok kümeleme)
-- [x] Masaüstü kontrol paneli
-- [x] Yapay zekâ ile çeviri (Claude) + ücretsiz Google Translate
-- [x] Çeviri bağlam hafızası (Claude son replikleri görür, isimler tutarlı kalır)
-- [x] Çeviri önbelleği
-- [x] Oyunun üstünde anlık çeviri overlay'i
-- [x] Birden çok kaynak ve hedef dil (29 dil)
-- [x] Windows .exe, kurulum sihirbazı ve otomatik Release
-- [x] Otomatik mod: kutu seçmeden yazıları bulma, yerinde çeviri, Windows OCR
-- [x] Oyuna özel terim sözlüğü (oyun başına "orijinal → çeviri" listesi)
-
-## Eski prototip
-Reponun ilk sürümündeki Tkinter + EasyOCR prototipi `legacy/` klasörüne taşındı (geçmişi korunuyor).
-Yeni uygulama bu prototipin yerini alır; `legacy/` paketlemeye dahil değildir.
-
-## Lisans
-`LICENSE` dosyasına bakın.
+## License
+See the `LICENSE` file.
