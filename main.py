@@ -12,15 +12,16 @@ if sys.platform == "win32":
     except Exception:
         pass
 
-from PyQt5.QtCore import QObject, Qt, pyqtSignal
+from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGroupBox, QHBoxLayout,
                              QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox, QTextEdit, QVBoxLayout,
                              QWidget)
 
 from ayarlar import SURUM, ayarlari_kaydet, ayarlari_yukle, kaynak_klasoru
-from isci import CeviriIscisi
+from isci import CeviriIscisi, OtomatikCeviriIscisi
 from ocr_motoru import OcrMotoru, tesseract_ayarla
-from overlay import OverlayPenceresi
+from overlay import OverlayPenceresi, YerindeOverlay
+from win_ocr import WINRT_VAR, WindowsOcr
 from diller import DILLER, PROFILLER
 from secici import BlokSeciciPencere
 from sozluk_penceresi import SozlukPenceresi
@@ -53,7 +54,9 @@ class KontrolPaneli(QWidget):
 
         tesseract_ayarla(self.ayarlar)
         self.overlay = OverlayPenceresi(self.ayarlar)
-        self.overlay.show()
+        self.yerinde = YerindeOverlay(self.ayarlar)   # otomatik modda çeviriyi yazının yerine çizer
+        if self.ayarlar.get("calisma_modu") == "kutu" or not self.ayarlar.get("yerinde_goster", True):
+            self.overlay.show()
 
         self.setWindowTitle(f"Oyun Çevirmeni {SURUM}")
         ikon = os.path.join(kaynak_klasoru(), "assets", "ikon.ico")
@@ -108,6 +111,35 @@ class KontrolPaneli(QWidget):
         form.addRow("Terim sözlüğü:", satir_sozluk)
         form.addRow("", self.chk_orijinal)
         duzen.addWidget(grp_dil)
+
+        # --- Çalışma modu ---
+        grp_mod = QGroupBox("Nasıl çalışsın?")
+        form_m = QFormLayout(grp_mod)
+        self.cmb_mod = QComboBox()
+        self.cmb_mod.addItem("Otomatik — yazıları kendisi bulur (önerilen)", "otomatik")
+        self.cmb_mod.addItem("Kutu modu — sadece seçtiğim bölge", "kutu")
+        self._combo_sec(self.cmb_mod, self.ayarlar.get("calisma_modu", "otomatik"))
+        self.cmb_filtre = QComboBox()
+        self.cmb_filtre.addItem("Sadece cümleler (diyalog, görev metni)", "cumle")
+        self.cmb_filtre.addItem("Her yazı (menüler, butonlar dahil)", "hepsi")
+        self._combo_sec(self.cmb_filtre, self.ayarlar.get("yazi_filtresi", "cumle"))
+        self.cmb_ocr = QComboBox()
+        self.cmb_ocr.addItem("Otomatik (Windows OCR varsa onu kullan)", "otomatik")
+        self.cmb_ocr.addItem("Windows OCR — en hızlı, en az işlemci", "windows")
+        self.cmb_ocr.addItem("Tesseract — her dilde çalışır, daha ağır", "tesseract")
+        self._combo_sec(self.cmb_ocr, self.ayarlar.get("ocr_motoru", "otomatik"))
+        self.chk_yerinde = QCheckBox("Çeviriyi orijinal yazının üstüne yaz")
+        self.chk_yerinde.setChecked(self.ayarlar.get("yerinde_goster", True))
+        self.cmb_mod.setToolTip("Otomatik: ekranda değişen yazıları kendisi bulur, diyalog kutusuna kilitlenir.\n"
+                                "Kutu modu: sadece seçtiğin bölgeyi okur (en hafif).")
+        self.cmb_filtre.setToolTip("Cümleler: can barı, skor, tek kelimelik HUD yazıları atlanır.")
+        self.chk_yerinde.setToolTip("Kapalıysa çeviriler tek bir pencerede gösterilir.")
+        form_m.addRow("Mod:", self.cmb_mod)
+        form_m.addRow("Neler çevrilsin:", self.cmb_filtre)
+        form_m.addRow("Yazı okuyucu (OCR):", self.cmb_ocr)
+        form_m.addRow("", self.chk_yerinde)
+        self.cmb_mod.currentIndexChanged.connect(lambda *_: self._kaynak_etiketini_guncelle())
+        duzen.addWidget(grp_mod)
 
         # --- Ekran ---
         grp_ekran = QGroupBox("Çevrilecek ekran")
@@ -165,7 +197,7 @@ class KontrolPaneli(QWidget):
         duzen.addWidget(self.lbl_kaynak)
 
         satir = QHBoxLayout()
-        self.btn_blok = QPushButton("🔍  Metin bloğu seç")
+        self.btn_blok = QPushButton("🔍  Kutu seç (isteğe bağlı)")
         self.btn_basla = QPushButton("▶  Başlat / Uygula")
         self.btn_basla.setObjectName("birincil")
         satir.addWidget(self.btn_blok)
@@ -200,7 +232,7 @@ class KontrolPaneli(QWidget):
         self._ekranlari_doldur()
         self._kaynak_etiketini_guncelle()
 
-        if not OcrMotoru.tesseract_var_mi():
+        if not OcrMotoru.tesseract_var_mi() and not WINRT_VAR:
             QMessageBox.warning(self, "Tesseract bulunamadı",
                                 "Tesseract OCR kurulu değil ya da PATH'te yok.\n"
                                 "Windows: https://github.com/UB-Mannheim/tesseract/wiki adresinden kur,\n"
@@ -239,6 +271,10 @@ class KontrolPaneli(QWidget):
         self.ayarlar["degisim_esigi"] = self.spn_esik.value()
         self.ayarlar["ocr_is_parcacigi"] = self.spn_cekirdek.value()
         self.ayarlar["anthropic_api_key"] = self.txt_api.text().strip()
+        self.ayarlar["calisma_modu"] = self.cmb_mod.currentData()
+        self.ayarlar["yazi_filtresi"] = self.cmb_filtre.currentData()
+        self.ayarlar["ocr_motoru"] = self.cmb_ocr.currentData()
+        self.ayarlar["yerinde_goster"] = self.chk_yerinde.isChecked()
         self.ayarlar["aktif_sozluk"] = self.cmb_sozluk.currentData() or ""
         self.ayarlar["son_hedef"] = self.hedef.sozluk() if self.hedef else None
         self.ayarlar["son_bolge"] = self.bolge
@@ -266,9 +302,15 @@ class KontrolPaneli(QWidget):
 
     def _kaynak_etiketini_guncelle(self):
         kaynak = self.hedef.ad if self.hedef else "seçilmedi"
-        bolge = (f"{self.bolge['width']}x{self.bolge['height']} @ ({self.bolge['left']},{self.bolge['top']})"
-                 if self.bolge else "seçilmedi")
+        if self._otomatik_mi():
+            bolge = "otomatik (kutu seçmene gerek yok)"
+        else:
+            bolge = (f"{self.bolge['width']}x{self.bolge['height']} @ ({self.bolge['left']},{self.bolge['top']})"
+                     if self.bolge else "seçilmedi")
         self.lbl_kaynak.setText(f"Kaynak: {kaynak}\nMetin bölgesi: {bolge}")
+
+    def _otomatik_mi(self):
+        return getattr(self, "cmb_mod", None) is not None and self.cmb_mod.currentData() == "otomatik"
 
     # ---------- Akış ----------
     @staticmethod
@@ -328,9 +370,17 @@ class KontrolPaneli(QWidget):
         self.overlay.adjustSize()
 
     def _dil_paketi_kontrol(self):
-        """Seçilen oyun dili için Tesseract paketi kurulu mu?"""
-        kurulu = OcrMotoru.kurulu_diller()
+        """Seçilen oyun dili için OCR paketi kurulu mu? (Windows OCR kullanılacaksa onun paketi yeter.)"""
         dil = self.cmb_kaynak_dil.currentData()
+        ocr_secimi = self.cmb_ocr.currentData()
+        if ocr_secimi != "tesseract" and WindowsOcr.olustur(dil) is not None:
+            return True
+        if ocr_secimi == "windows":
+            mesaj = ("Windows OCR bu bilgisayarda kullanılamıyor." if not WINRT_VAR else
+                     "Windows'ta bu dilin OCR paketi kurulu değil.\nAyarlar > Zaman ve dil > Dil ve bölge > "
+                     "dili ekle (Optik karakter tanıma dahil).")
+            QMessageBox.information(self, "Windows OCR", mesaj + "\n\nŞimdilik Tesseract kullanılacak.")
+        kurulu = OcrMotoru.kurulu_diller()
         if kurulu and dil not in kurulu:
             QMessageBox.warning(self, "Dil paketi eksik",
                                 f"Tesseract için '{dil}' dil paketi kurulu değil.\n"
@@ -361,6 +411,9 @@ class KontrolPaneli(QWidget):
 
     def _bolge_secildi(self, bolge):
         self.bolge = bolge
+        self._combo_sec(self.cmb_mod, "kutu")   # kutu seçildiyse kullanıcı kutu modunu istiyor
+        if self.isci and not isinstance(self.isci, CeviriIscisi):
+            self._isciyi_durdur()
         self._kaynak_etiketini_guncelle()
         self._formu_ayarlara_yaz()
         self.overlay.bolgenin_altina_yerles(bolge, QApplication.screenAt(self.overlay.pos()) or QApplication.primaryScreen())
@@ -370,6 +423,9 @@ class KontrolPaneli(QWidget):
             self.baslat()
 
     def baslat(self):
+        if self._otomatik_mi():
+            self._otomatik_baslat()
+            return
         if not self.bolge:
             self.blok_sec()
             return
@@ -377,12 +433,65 @@ class KontrolPaneli(QWidget):
             return
         self._formu_ayarlara_yaz()
         self._isciyi_durdur()
+        self.overlay.show()
         self.isci = CeviriIscisi(self.ayarlar, self.bolge)
         self.isci.ceviri_hazir.connect(self._ceviri_geldi)
         self.isci.durum.connect(self.lbl_durum.setText)
         self.isci.start()
         self.duraklatildi = False
         self.btn_duraklat.setText("⏸  Duraklat")
+
+    def _otomatik_baslat(self):
+        if self.hedef is None:
+            QMessageBox.warning(self, "Ekran yok", "Önce çevrilecek ekranı seç.")
+            return
+        if not self._dil_paketi_kontrol():
+            return
+        self._formu_ayarlara_yaz()
+        self._isciyi_durdur()
+        if self.chk_yerinde.isChecked():
+            self.overlay.hide()
+            self.yerinde.show()
+        else:
+            self.yerinde.hide()
+            self.overlay.show()
+        self.isci = OtomatikCeviriIscisi(self.ayarlar, self.hedef)
+        self.isci.bloklar_hazir.connect(self._bloklar_geldi)
+        self.isci.alan_degisti.connect(self.yerinde.konumla)
+        self.isci.durum.connect(self.lbl_durum.setText)
+        self._haric_guncelle()
+        self.isci.start()
+        if not hasattr(self, "_haric_zamanlayici"):
+            self._haric_zamanlayici = QTimer(self)
+            self._haric_zamanlayici.timeout.connect(self._haric_guncelle)
+        self._haric_zamanlayici.start(1000)
+        self.duraklatildi = False
+        self.btn_duraklat.setText("⏸  Duraklat")
+
+    def _haric_guncelle(self):
+        """Kendi pencerelerimizin yerini işçiye bildir; oradaki yazılar çevrilmesin."""
+        if not isinstance(self.isci, OtomatikCeviriIscisi):
+            return
+        alanlar = []
+        if self.isVisible() and not self.isMinimized():
+            g = self.frameGeometry()
+            alanlar.append((g.x(), g.y(), g.width(), g.height()))
+        if self.overlay.isVisible() and not self.overlay.yakalamadan_gizli:
+            g = self.overlay.geometry()
+            alanlar.append((g.x(), g.y(), g.width(), g.height()))
+        if self.yerinde.isVisible() and not self.yerinde.yakalamadan_gizli:
+            alanlar.extend(self.yerinde.etiket_alanlari())
+        self.isci.haric_alanlar = alanlar
+
+    def _bloklar_geldi(self, bloklar):
+        if bloklar:
+            self.txt_orijinal.setPlainText("\n\n".join(b["orijinal"] for b in bloklar))
+        if self.chk_yerinde.isChecked():
+            self.yerinde.bloklari_goster(bloklar)
+        elif bloklar:
+            # Tek pencere: önce diyalog kutusu, sonra en son çevrilen
+            b = max(bloklar, key=lambda b: (b["diyalog"], b["zaman"]))
+            self.overlay.metni_guncelle(b["ceviri"], b["orijinal"])
 
     def _ceviri_geldi(self, orijinal, ceviri):
         self.txt_orijinal.setPlainText(orijinal)
@@ -397,13 +506,17 @@ class KontrolPaneli(QWidget):
         self.lbl_durum.setText("Duraklatıldı" if self.duraklatildi else "Çeviri aktif")
 
     def overlay_degistir(self):
-        self.overlay.setVisible(not self.overlay.isVisible())
+        hedef = self.yerinde if isinstance(self.isci, OtomatikCeviriIscisi) and self.chk_yerinde.isChecked() \
+            else self.overlay
+        hedef.setVisible(not hedef.isVisible())
 
     def _isciyi_durdur(self):
         if self.isci:
             self.isci.durdur()
             self.isci.wait(3000)
             self.isci = None
+        self.yerinde.temizle()
+        self.yerinde.hide()
 
     def closeEvent(self, e):
         self._formu_ayarlara_yaz()
@@ -414,6 +527,7 @@ class KontrolPaneli(QWidget):
             except Exception:
                 pass
         self.overlay.close()
+        self.yerinde.close()
         e.accept()
         QApplication.quit()
 

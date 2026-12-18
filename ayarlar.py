@@ -43,6 +43,11 @@ VARSAYILAN = {
     "performans_profili": "Orta",
     "degisim_esigi": 3.0,
     "ocr_is_parcacigi": 1,
+    "calisma_modu": "otomatik",      # "otomatik" (kutu seçmeden) veya "kutu"
+    "yazi_filtresi": "cumle",        # "cumle" (diyalog/görev) veya "hepsi" (menüler dahil)
+    "ocr_motoru": "otomatik",        # "otomatik" (Windows OCR varsa), "windows", "tesseract"
+    "yerinde_goster": True,          # çeviriyi orijinal yazının üstüne çiz
+    "tam_tarama_araligi_ms": 0,      # 0 = otomatik (tüm ekran en sık kaç ms'de bir taransın)
     "son_hedef": None,
     "son_bolge": None,
     "terim_sozlukleri": {},   # {"Oyun adı": {"orijinal terim": "çevirisi"}}

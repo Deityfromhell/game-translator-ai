@@ -4,7 +4,7 @@ on:
   push:
     tags: ["v*"]          # v1.0.0 gibi bir etiket atınca Release oluşturur
   workflow_dispatch:       # Actions sekmesinden elle de çalıştırılabilir
-  pull_request:            # PR'larda derlemeyi dener (Release oluşturmaz)
+  pull_request:            # PR'larda testler + derleme denemesi (Release oluşturmaz)
 
 permissions:
   contents: write
@@ -15,6 +15,18 @@ env:
   PYTHONIOENCODING: utf-8
 
 jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Paketleri kur
+        run: python -m pip install -r requirements.txt pytest
+      - name: Testler (Windows OCR dahil)
+        run: python -m pytest tests -v -s
+
   build:
     runs-on: windows-latest
     steps:
