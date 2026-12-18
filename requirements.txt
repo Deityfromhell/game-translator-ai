@@ -6,7 +6,7 @@ deep-translator>=1.11
 anthropic>=0.40
 pygetwindow>=0.0.9 ; sys_platform == "win32"
 keyboard>=0.13.5
-# Windows'un kendi hızlı OCR motoru (otomatik mod için önerilir)
+# Windows built-in fast OCR engine (recommended for auto mode)
 winrt-runtime>=3.0 ; sys_platform == "win32"
 winrt-Windows.Foundation>=3.0 ; sys_platform == "win32"
 winrt-Windows.Foundation.Collections>=3.0 ; sys_platform == "win32"

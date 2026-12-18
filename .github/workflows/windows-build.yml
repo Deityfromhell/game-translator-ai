@@ -2,15 +2,15 @@ name: Windows build
 
 on:
   push:
-    tags: ["v*"]          # v1.0.0 gibi bir etiket atınca Release oluşturur
-  workflow_dispatch:       # Actions sekmesinden elle de çalıştırılabilir
-  pull_request:            # PR'larda testler + derleme denemesi (Release oluşturmaz)
+    tags: ["v*", "V*"]    # pushing a tag like v1.0.0 (or V1.0.0) creates a Release
+  workflow_dispatch:       # can also be started by hand from the Actions tab
+  pull_request:            # on PRs: tests + a trial build (no Release)
 
 permissions:
   contents: write
 
 env:
-  # Windows konsolu cp1252; Türkçe karakterli çıktılar UnicodeEncodeError vermesin
+  # The Windows console is cp1252; keep non-ASCII output from raising UnicodeEncodeError
   PYTHONUTF8: "1"
   PYTHONIOENCODING: utf-8
 
@@ -22,9 +22,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Paketleri kur
+      - name: Install packages
         run: python -m pip install -r requirements.txt pytest
-      - name: Testler (Windows OCR dahil)
+      - name: Tests (including Windows OCR)
         run: python -m pytest tests -v -s
 
   build:
@@ -36,40 +36,40 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Paketleri kur
+      - name: Install packages
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt pyinstaller
 
-      - name: Tesseract ve Inno Setup kur
+      - name: Install Tesseract and Inno Setup
         run: choco install tesseract innosetup -y --no-progress
 
-      - name: Tesseract'ı ve dil modellerini hazırla
-        run: python packaging/tesseract_hazirla.py
+      - name: Prepare Tesseract and language models
+        run: python packaging/prepare_tesseract.py
 
-      - name: PyInstaller ile .exe
-        run: python -m PyInstaller packaging/oyun_cevirmeni.spec --noconfirm --distpath dist --workpath build/pyi
+      - name: Build the .exe with PyInstaller
+        run: python -m PyInstaller packaging/game_translator.spec --noconfirm --distpath dist --workpath build/pyi
 
-      - name: Kurulum dosyası (Inno Setup)
+      - name: Installer (Inno Setup)
         shell: pwsh
         run: |
-          $surum = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.0-dev" }
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSurum=$surum" packaging\kurulum.iss
-          Compress-Archive -Path dist\OyunCevirmeni\* -DestinationPath "dist\OyunCevirmeni-Tasinabilir-$surum.zip"
+          $version = if ("${{ github.ref_type }}" -eq "tag") { ("${{ github.ref_name }}" -replace '^[vV]', '') } else { "0.0.0-dev" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging\installer.iss
+          Compress-Archive -Path dist\GameTranslatorAI\* -DestinationPath "dist\GameTranslatorAI-Portable-$version.zip"
 
-      - name: Duman testi (exe açılıyor mu)
+      - name: Smoke test (does the exe start?)
         shell: pwsh
         run: |
-          $p = Start-Process dist\OyunCevirmeni\OyunCevirmeni.exe -PassThru
+          $p = Start-Process dist\GameTranslatorAI\GameTranslatorAI.exe -PassThru
           Start-Sleep -Seconds 8
-          if ($p.HasExited) { throw "Uygulama açılır açılmaz kapandı (kod $($p.ExitCode))" }
+          if ($p.HasExited) { throw "The app closed right after starting (code $($p.ExitCode))" }
           Stop-Process -Id $p.Id -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OyunCevirmeni-Windows
+          name: GameTranslatorAI-Windows
           path: |
-            dist/kurulum/*.exe
+            dist/installer/*.exe
             dist/*.zip
 
       - name: GitHub Release
@@ -77,6 +77,6 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/kurulum/*.exe
+            dist/installer/*.exe
             dist/*.zip
           generate_release_notes: true

@@ -1,11 +1,11 @@
-"""Windows'un kendi OCR motoru (Windows.Media.Ocr).
+"""Windows' built-in OCR engine (Windows.Media.Ocr).
 
-Windows 10/11 ile ücretsiz gelir, Tesseract'tan çok daha hızlıdır ve çok az işlemci kullanır;
-tam ekran 1080p bir kare genelde 50-150 ms'de okunur. Bu yüzden otomatik modda tüm ekranı
-taramak oyunu kasmaz. Windows dışında veya paket yoksa kullanılamaz, Tesseract'a dönülür.
+It ships free with Windows 10/11, is much faster than Tesseract and uses very little CPU;
+a full 1080p frame is usually read in 50-150 ms. That is why scanning the whole screen in auto mode
+doesn't slow the game down. Not available outside Windows or without the packages; Tesseract is used then.
 
-Not: Her dilin OCR paketi Windows'ta ayrıca kurulu olmalı (Ayarlar > Zaman ve dil > Dil >
-dil ekle). İngilizce çoğu sistemde hazır gelir.
+Note: each language's OCR pack must be installed in Windows (Settings > Time & language > Language >
+add a language). English comes preinstalled on most systems.
 """
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -13,18 +13,18 @@ from typing import List, Optional
 
 from PIL import Image
 
-try:  # pragma: no cover - sadece Windows
+try:  # pragma: no cover - Windows only
     if sys.platform != "win32":
         raise ImportError
     from winrt.windows.globalization import Language
     from winrt.windows.graphics.imaging import BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap
     from winrt.windows.media.ocr import OcrEngine
-    WINRT_VAR = True
+    WINRT_AVAILABLE = True
 except Exception:  # pragma: no cover
-    WINRT_VAR = False
+    WINRT_AVAILABLE = False
 
-# Tesseract kodu → Windows (BCP-47) dil etiketi
-_WIN_DIL = {
+# Tesseract code -> Windows (BCP-47) language tag
+_WIN_LANG = {
     "tur": "tr", "eng": "en-US", "deu": "de-DE", "fra": "fr-FR", "spa": "es-ES", "ita": "it-IT",
     "por": "pt-BR", "rus": "ru", "ukr": "uk", "pol": "pl", "nld": "nl-NL", "swe": "sv-SE", "ces": "cs",
     "hun": "hu", "ron": "ro", "ell": "el", "bul": "bg", "ara": "ar", "fas": "fa", "heb": "he",
@@ -33,12 +33,12 @@ _WIN_DIL = {
 }
 
 
-def windows_dil_etiketi(tess_kodu: str) -> str:
-    return _WIN_DIL.get(tess_kodu, "en-US")
+def windows_language_tag(tess_code: str) -> str:
+    return _WIN_LANG.get(tess_code, "en-US")
 
 
-def _apartman_hazirla():
-    """Arka plan thread'inde WinRT çağrısı yapabilmek için COM'u MTA olarak başlat."""
+def _init_apartment():
+    """Initialize COM as MTA so WinRT calls can be made from a background thread."""
     try:  # pragma: no cover
         from winrt import _winrt
         _winrt.init_apartment(_winrt.MTA)
@@ -46,99 +46,99 @@ def _apartman_hazirla():
         pass
 
 
-# WinRT'nin beklemeli (.get) çağrıları Qt'nin ana thread'inde (STA) yapılamaz; hepsini
-# MTA olarak başlatılmış tek bir yardımcı thread'de çalıştırırız.
-_havuz = None
+# WinRT's blocking (.get) calls can't be made on Qt's main thread (STA); we run them all
+# on a single helper thread initialized as MTA.
+_pool = None
 
 
-def _calistir(is_):
-    global _havuz
-    if _havuz is None:
-        _havuz = ThreadPoolExecutor(max_workers=1, thread_name_prefix="winocr", initializer=_apartman_hazirla)
-    return _havuz.submit(is_).result()
+def _run(job):
+    global _pool
+    if _pool is None:
+        _pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="winocr", initializer=_init_apartment)
+    return _pool.submit(job).result()
 
 
 class WindowsOcr:
-    def __init__(self, motor, ayirici=" "):
-        self._motor = motor
-        self.ayirici = ayirici
+    def __init__(self, engine, separator=" "):
+        self._engine = engine
+        self.separator = separator
         try:
             self._max = int(OcrEngine.max_image_dimension)
         except Exception:
             self._max = 2600
 
     @staticmethod
-    def olustur(tess_kodu: str, ayirici=" ") -> Optional["WindowsOcr"]:
-        """Dil paketi kuruluysa motoru döndürür, değilse None."""
-        if not WINRT_VAR:
+    def create(tess_code: str, separator=" ") -> Optional["WindowsOcr"]:
+        """Returns the engine if the language pack is installed, otherwise None."""
+        if not WINRT_AVAILABLE:
             return None
 
-        def _olustur():
-            etiket = windows_dil_etiketi(tess_kodu)
-            dil = Language(etiket)
-            if not OcrEngine.is_language_supported(dil):
-                # Ör. en-US yok ama en-GB kurulu: aynı dilin başka bölge paketini kullan
-                kok = etiket.split("-")[0].lower()
-                dil = next((d for d in OcrEngine.available_recognizer_languages
-                            if d.language_tag.split("-")[0].lower() == kok), None)
-                if dil is None:
+        def _create():
+            tag = windows_language_tag(tess_code)
+            lang = Language(tag)
+            if not OcrEngine.is_language_supported(lang):
+                # e.g. en-US is missing but en-GB is installed: use another region's pack of the same language
+                root = tag.split("-")[0].lower()
+                lang = next((l for l in OcrEngine.available_recognizer_languages
+                             if l.language_tag.split("-")[0].lower() == root), None)
+                if lang is None:
                     return None
-            return OcrEngine.try_create_from_language(dil)
+            return OcrEngine.try_create_from_language(lang)
         try:
-            motor = _calistir(_olustur)
-            return WindowsOcr(motor, ayirici) if motor else None
+            engine = _run(_create)
+            return WindowsOcr(engine, separator) if engine else None
         except Exception:
             return None
 
     @staticmethod
-    def kurulu_diller() -> List[str]:
-        if not WINRT_VAR:
+    def installed_languages() -> List[str]:
+        if not WINRT_AVAILABLE:
             return []
         try:
-            return _calistir(lambda: [d.language_tag for d in OcrEngine.available_recognizer_languages])
+            return _run(lambda: [l.language_tag for l in OcrEngine.available_recognizer_languages])
         except Exception:
             return []
 
-    def satirlari_oku(self, resim: Image.Image):
-        """[(metin, x, y, g, y_)] döndürür: her OCR satırı, büyük boşluklardan bölünmüş parçalar halinde.
-        Koordinatlar verilen resme göredir."""
-        olcek = 1.0
-        g, y = resim.size
-        if max(g, y) > self._max:                     # 4K gibi büyük ekranlar: sınırın altına küçült
-            olcek = self._max / max(g, y)
-        elif y < 160:                                 # çok küçük kırpıntı: küçük yazı için büyüt
-            olcek = 2.0
-        if olcek != 1.0:
-            resim = resim.resize((max(1, int(g * olcek)), max(1, int(y * olcek))), Image.BILINEAR)
-        bgra = resim.convert("RGBA").tobytes("raw", "BGRA")
-        bitmap = SoftwareBitmap.create_copy_from_buffer(bgra, BitmapPixelFormat.BGRA8, resim.width, resim.height,
+    def read_lines(self, image: Image.Image):
+        """Returns [(text, x, y, w, h)]: every OCR line, split into pieces at big gaps.
+        Coordinates are relative to the given image."""
+        scale = 1.0
+        w, h = image.size
+        if max(w, h) > self._max:                     # big screens like 4K: shrink below the limit
+            scale = self._max / max(w, h)
+        elif h < 160:                                 # very small crop: enlarge for small text
+            scale = 2.0
+        if scale != 1.0:
+            image = image.resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.BILINEAR)
+        bgra = image.convert("RGBA").tobytes("raw", "BGRA")
+        bitmap = SoftwareBitmap.create_copy_from_buffer(bgra, BitmapPixelFormat.BGRA8, image.width, image.height,
                                                         BitmapAlphaMode.PREMULTIPLIED)
 
-        def _oku():
-            sonuc = self._motor.recognize_async(bitmap).get()
-            return [[(k.text, k.bounding_rect.x, k.bounding_rect.y, k.bounding_rect.width, k.bounding_rect.height)
-                     for k in satir.words] for satir in sonuc.lines]
+        def _read():
+            result = self._engine.recognize_async(bitmap).get()
+            return [[(wd.text, wd.bounding_rect.x, wd.bounding_rect.y, wd.bounding_rect.width, wd.bounding_rect.height)
+                     for wd in line.words] for line in result.lines]
 
-        parcalar = []
-        for ham in _calistir(_oku):
-            kelimeler = [(m, x / olcek, y_ / olcek, g_ / olcek, h_ / olcek) for m, x, y_, g_, h_ in ham]
-            if not kelimeler:
+        pieces = []
+        for raw in _run(_read):
+            words = [(t, x / scale, y / scale, w_ / scale, h_ / scale) for t, x, y, w_, h_ in raw]
+            if not words:
                 continue
-            kelimeler.sort(key=lambda k: k[1])
-            h = max(k[4] for k in kelimeler)
-            grup = [kelimeler[0]]
-            for k in kelimeler[1:]:
-                onceki = grup[-1]
-                if k[1] - (onceki[1] + onceki[3]) > 1.5 * h:   # aynı satırda alakasız iki yazı
-                    parcalar.append(self._parca(grup))
-                    grup = []
-                grup.append(k)
-            parcalar.append(self._parca(grup))
-        return parcalar
+            words.sort(key=lambda wd: wd[1])
+            height = max(wd[4] for wd in words)
+            group = [words[0]]
+            for wd in words[1:]:
+                prev = group[-1]
+                if wd[1] - (prev[1] + prev[3]) > 1.5 * height:   # two unrelated texts on the same line
+                    pieces.append(self._piece(group))
+                    group = []
+                group.append(wd)
+            pieces.append(self._piece(group))
+        return pieces
 
-    def _parca(self, grup):
-        x1 = min(k[1] for k in grup)
-        y1 = min(k[2] for k in grup)
-        x2 = max(k[1] + k[3] for k in grup)
-        y2 = max(k[2] + k[4] for k in grup)
-        return self.ayirici.join(k[0] for k in grup), int(x1), int(y1), int(x2 - x1), int(y2 - y1)
+    def _piece(self, group):
+        x1 = min(wd[1] for wd in group)
+        y1 = min(wd[2] for wd in group)
+        x2 = max(wd[1] + wd[3] for wd in group)
+        y2 = max(wd[2] + wd[4] for wd in group)
+        return self.separator.join(wd[0] for wd in group), int(x1), int(y1), int(x2 - x1), int(y2 - y1)
