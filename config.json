@@ -1,0 +1,33 @@
+{
+  "hedef_dil": "tr",
+  "kaynak_dil": "auto",
+  "ceviri_motoru": "google",
+  "claude_model": "claude-sonnet-5-5",
+  "anthropic_api_key": "",
+  "tesseract_yolu": "",
+  "ocr_dili": "eng",
+  "tarama_araligi_ms": 800,
+  "kararlilik_sayisi": 2,
+  "min_guven": 55,
+  "olcek": 1.5,
+  "overlay": {
+    "x": 300,
+    "y": 50,
+    "genislik": 800,
+    "yazi_boyutu": 22,
+    "yazi_rengi": "#FFD700",
+    "arka_plan_opaklik": 170,
+    "orijinali_goster": false
+  },
+  "kisayollar": {
+    "blok_sec": "ctrl+shift+b",
+    "duraklat": "ctrl+shift+p",
+    "overlay_gizle": "ctrl+shift+h",
+    "cikis": "ctrl+shift+q"
+  },
+  "son_hedef": null,
+  "son_bolge": null,
+  "performans_profili": "Orta",
+  "degisim_esigi": 3.0,
+  "ocr_is_parcacigi": 1
+}
