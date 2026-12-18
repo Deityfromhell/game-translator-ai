@@ -1,0 +1,64 @@
+name: Windows build
+
+on:
+  push:
+    tags: ["v*"]          # v1.0.0 gibi bir etiket atınca Release oluşturur
+  workflow_dispatch:       # Actions sekmesinden elle de çalıştırılabilir
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Paketleri kur
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Tesseract ve Inno Setup kur
+        run: choco install tesseract innosetup -y --no-progress
+
+      - name: Tesseract'ı ve dil modellerini hazırla
+        run: python packaging/tesseract_hazirla.py
+
+      - name: PyInstaller ile .exe
+        run: python -m PyInstaller packaging/oyun_cevirmeni.spec --noconfirm --distpath dist --workpath build/pyi
+
+      - name: Kurulum dosyası (Inno Setup)
+        shell: pwsh
+        run: |
+          $surum = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.0.0-dev" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DSurum=$surum" packaging\kurulum.iss
+          Compress-Archive -Path dist\OyunCevirmeni\* -DestinationPath "dist\OyunCevirmeni-Tasinabilir-$surum.zip"
+
+      - name: Duman testi (exe açılıyor mu)
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\OyunCevirmeni\OyunCevirmeni.exe -PassThru
+          Start-Sleep -Seconds 8
+          if ($p.HasExited) { throw "Uygulama açılır açılmaz kapandı (kod $($p.ExitCode))" }
+          Stop-Process -Id $p.Id -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OyunCevirmeni-Windows
+          path: |
+            dist/kurulum/*.exe
+            dist/*.zip
+
+      - name: GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/kurulum/*.exe
+            dist/*.zip
+          generate_release_notes: true

@@ -1,144 +1,91 @@
-# 🎮 Game Translator AI
+# 🎮 Oyun Çevirmeni
 
-A real-time game translation application that captures text directly from a selected game window, extracts it using OCR, and translates it while preserving gameplay context.
+Oyun oynarken ekrandaki yazıları (diyalog, görev metni, menü) okuyup **anında istediğin dile** çeviren,
+oyunun üstünde duran şeffaf bir çeviri penceresi. Overlay tıklamaları oyuna geçirir, oyunu engellemez.
 
-> 🚧 This project is currently under active development.
+## Özellikler
+- **29 dil**: oyunun dilini ve çeviri dilini listeden seç (Türkçe, İngilizce, Japonca, Korece, Çince, Rusça...)
+- **Ekran seçimi**: birden çok monitör varsa hangisinin çevrileceğini seç (Windows'ta pencere de seçilebilir)
+- **Akıllı blok seçimi**: ekrandaki yazı blokları otomatik bulunur, çevrilecek olana tıklarsın (ya da sürükleyip alan çizersin)
+- **Çeviri motorları**: Google Translate (ücretsiz) veya Claude AI (Haiku hızlı / Sonnet en doğal çeviri)
+- **Kaliteli çeviri**: OCR satır kırılımları cümleye birleştirilir, Claude önceki replikleri bağlam olarak görür (isimler tutarlı kalır)
+- **Performans profilleri**: Düşük (zayıf PC) / Orta / Yüksek / Özel
+- Ekran değişmediyse OCR atlanır, Tesseract tek çekirdekle sınırlanır → oyunun FPS'i düşmez
+- Global kısayollar, ayarlar `config.json` içinde saklanır
 
-## Overview
+## Kurulum (Windows)
+1. Python 3.10+ kur.
+2. **Tesseract OCR** kur: https://github.com/UB-Mannheim/tesseract/wiki
+   Kurulumda kullanacağın dilleri (ör. Japanese, Turkish) işaretle.
+   Sonradan dil eklemek için: https://github.com/tesseract-ocr/tessdata_fast → `xxx.traineddata` dosyasını
+   `C:\Program Files\Tesseract-OCR\tessdata` klasörüne koy.
+3. Tesseract PATH'te değilse `config.json` içine yaz:
+   `"tesseract_yolu": "C:\\Program Files\\Tesseract-OCR\\tesseract.exe"`
+4. Paketler: `pip install -r requirements.txt`
+5. Çalıştır: `python main.py`
 
-Game Translator AI aims to make games more accessible across language barriers without requiring manual screenshots or copy-pasting text.
+Claude kullanacaksan https://console.anthropic.com adresinden API anahtarı alıp panele gir.
 
-The application allows the user to select a running game window, captures its content in real time, and extracts visible text using OCR.
+## Kullanım
+1. Oyunun dilini, çeviri dilini ve ekranı seç.
+2. **Metin bloğu seç** → ekranda bulunan yazı kutularından çevrilecek olana tıkla.
+3. Çeviri seçilen bloğun altında belirir. Blok değiştirmek için kısayola bas.
 
-The long-term goal is to combine real-time OCR with AI-powered, context-aware translation and display the translated text through an in-game overlay.
+| Kısayol | İşlev |
+|---|---|
+| Ctrl+Shift+B | Yeni metin bloğu seç |
+| Ctrl+Shift+P | Duraklat / devam |
+| Ctrl+Shift+H | Overlay gizle / göster |
+| Ctrl+Shift+Q | Çıkış |
 
-## Current Features
+## Performans ayarları
+| Ayar | Ne yapar | Zayıf PC için |
+|---|---|---|
+| Tarama aralığı | Ekran kaç ms'de bir okunur | 1500 ms |
+| OCR büyütme | Görüntü OCR öncesi büyütülür (küçük yazıda kalite artar) | 1.0x |
+| Kararlılık | Metin kaç tarama aynı kalınca çevrilir (yazı animasyonunu bekler) | 1 |
+| Değişim eşiği | Ekran bu kadar az değiştiyse OCR atlanır | 6 |
+| OCR çekirdek | Tesseract'ın kullandığı çekirdek | 1 |
 
-- 🪟 Detects open Windows applications
-- 🎯 Allows the user to select a specific game/window
-- 📷 Captures the selected window in real time
-- 👁️ Extracts visible text using EasyOCR
-- 🧵 Runs capture processing separately from the main UI
-- ▶️ Start/Stop controls
-- 🖥️ Simple desktop interface
+## İpuçları
+- Oyun **pencereli tam ekran (borderless)** modundayken overlay en iyi çalışır; özel tam ekran modunda bazı oyunlar overlay'i gizler.
+- Bazı oyunlarda global kısayollar için programı yönetici olarak çalıştırman gerekebilir.
 
-## How It Works
+## Dosyalar
+`main.py` panel · `overlay.py` çeviri penceresi · `secici.py` blok seçici · `ocr_motoru.py` OCR + blok kümeleme ·
+`cevirmen.py` çeviri motorları · `isci.py` arka plan döngüsü · `yakalama.py` ekran yakalama ·
+`diller.py` diller ve profiller · `tema.py` arayüz teması · `ayarlar.py` config
 
-```text
-Game Window
-     ↓
-Window Selection
-     ↓
-Real-Time Capture
-     ↓
-OCR
-     ↓
-Detected Text
+## Windows .exe ve kurulum dosyası üretme
+
+### Yol 1: GitHub Actions (önerilen, bilgisayarına bir şey kurman gerekmez)
+1. Bu klasörü GitHub reposuna yükle (`.github/workflows/windows-build.yml` dahil).
+2. Sürüm etiketi at: `git tag v1.0.0` ve `git push origin v1.0.0`
+3. GitHub otomatik olarak Windows'ta derler, Tesseract'ı ve 29 dilin OCR modelini içine gömer ve
+   **Releases** sayfasına şunları koyar:
+   - `OyunCevirmeni-Kurulum-1.0.0.exe` (kurulum sihirbazı, masaüstü kısayolu)
+   - `OyunCevirmeni-Tasinabilir-1.0.0.zip` (kurmadan çalışan sürüm)
+4. Etiket atmadan denemek için: Actions sekmesi → "Windows build" → **Run workflow**. Dosyalar o çalışmanın
+   "Artifacts" kısmına düşer.
+
+### Yol 2: Kendi Windows bilgisayarında
+```powershell
+choco install tesseract innosetup -y
+powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 ```
+Çıktılar `dist\kurulum\` ve `dist\` klasöründe.
 
-The current version implements the capture and OCR pipeline.
+### Notlar
+- Kullanıcının Python veya Tesseract kurmasına gerek yok, hepsi pakette.
+- .exe olarak çalışırken ayarlar `%APPDATA%\OyunCevirmeni\config.json` içinde saklanır.
+- Sürümü değiştirmek için `ayarlar.py` içindeki `SURUM` değerini ve etiketi güncelle.
+- İmzasız .exe'lerde Windows SmartScreen "Bilinmeyen yayıncı" uyarısı gösterebilir; "Ek bilgi → Yine de çalıştır"
+  ile açılır. Uyarıyı tamamen kaldırmak için kod imzalama sertifikası gerekir.
+- itch.io için Releases'teki kurulum .exe'sini veya taşınabilir zip'i yüklemen yeterli.
 
-Future versions will extend the pipeline to:
+## Eski prototip
+Reponun ilk sürümündeki Tkinter + EasyOCR prototipi `legacy/` klasörüne taşındı (geçmişi korunuyor).
+Yeni uygulama bu prototipin yerini alır; `legacy/` paketlemeye dahil değildir.
 
-```text
-Game Window
-     ↓
-Real-Time Capture
-     ↓
-OCR
-     ↓
-Context-Aware AI Translation
-     ↓
-Translation Overlay
-```
-
-## Why AI Translation?
-
-Game dialogue often depends on context.
-
-For example:
-
-```text
-Take him out.
-```
-
-A literal translation may interpret this as:
-
-```text
-Onu dışarı çıkar.
-```
-
-But depending on the gameplay context, the intended meaning could be:
-
-```text
-Onu etkisiz hale getir.
-```
-
-The planned AI translation engine will use recent dialogue and game context to produce translations that better preserve meaning, terminology, and tone.
-
-## Tech Stack
-
-- Python
-- OpenCV
-- EasyOCR
-- PyWin32
-- NumPy
-- Tkinter
-- PyTorch
-
-## Project Structure
-
-```text
-game-translator-ai/
-│
-├── src/
-│   ├── main.py
-│   ├── window_selector.py
-│   ├── capture.py
-│   ├── ocr.py
-│   ├── translator.py
-│   └── overlay.py
-│
-├── tests/
-├── assets/
-├── requirements.txt
-├── .gitignore
-└── README.md
-```
-
-## Roadmap
-
-- [x] Window detection and selection
-- [x] Real-time window capture
-- [x] OCR text extraction
-- [x] Basic desktop interface
-- [ ] AI-powered translation
-- [ ] Translation context memory
-- [ ] Translation caching
-- [ ] Real-time translation overlay
-- [ ] Multiple source and target languages
-- [ ] Game-specific terminology support
-- [ ] Performance optimization
-- [ ] Packaged Windows application
-
-## Status
-
-**Early Development — Prototype**
-
-The core window capture and OCR pipeline is currently functional. Translation and overlay systems are under development.
-## License
-
-Copyright © 2026 Özge Akçay. All rights reserved.
-
-The original source code in this repository is publicly available for
-viewing, evaluation, and portfolio purposes. Reuse, modification,
-distribution, or commercial use requires prior written permission.
-
-Third-party dependencies remain subject to their respective licenses.
-See [LICENSE](LICENSE) for details.
-
-## Author
-
-**Özge Akçay**
-
-Mathematics student interested in Artificial Intelligence, Machine Learning, Computer Vision, Biometrics, and software development.
+## Lisans
+`LICENSE` dosyasına bakın.
