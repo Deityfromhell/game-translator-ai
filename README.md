@@ -6,7 +6,10 @@ oyunun üstünde duran şeffaf bir çeviri penceresi. Overlay tıklamaları oyun
 ## Özellikler
 - **29 dil**: oyunun dilini ve çeviri dilini listeden seç (Türkçe, İngilizce, Japonca, Korece, Çince, Rusça...)
 - **Ekran seçimi**: birden çok monitör varsa hangisinin çevrileceğini seç (Windows'ta pencere de seçilebilir)
-- **Akıllı blok seçimi**: ekrandaki yazı blokları otomatik bulunur, çevrilecek olana tıklarsın (ya da sürükleyip alan çizersin)
+- **Otomatik mod (varsayılan)**: kutu seçmene gerek yok. Ekrandaki yazıları kendisi bulur, çevirisini yazının tam
+  üstüne yazar. Diyalog kutusunu kendisi fark edip ona kilitlenir; can barı, skor gibi HUD yazılarını atlar
+- **Kutu modu (isteğe bağlı)**: sadece seçtiğin bölgeyi çevirir (en hafif yöntem)
+- **Windows OCR**: Windows'un kendi yazı okuyucusu varsa onu kullanır; Tesseract'tan çok daha hızlı ve hafif
 - **Çeviri motorları**: Google Translate (ücretsiz) veya Claude AI (Haiku hızlı / Sonnet en doğal çeviri)
 - **Kaliteli çeviri**: OCR satır kırılımları cümleye birleştirilir, Claude önceki replikleri bağlam olarak görür (isimler tutarlı kalır)
 - **Performans profilleri**: Düşük (zayıf PC) / Orta / Yüksek / Özel
@@ -28,12 +31,32 @@ Claude kullanacaksan https://console.anthropic.com adresinden API anahtarı alı
 
 ## Kullanım
 1. Oyunun dilini, çeviri dilini ve ekranı seç.
-2. **Metin bloğu seç** → ekranda bulunan yazı kutularından çevrilecek olana tıkla.
-3. Çeviri seçilen bloğun altında belirir. Blok değiştirmek için kısayola bas.
+2. **Başlat**'a bas. Hepsi bu: yeni çıkan yazılar okunur, çevirisi yazının üstünde belirir.
+3. İstersen **Kutu seç** ile sadece bir bölgeyi çevirtebilirsin (kutu modu).
+
+### Otomatik mod oyunu neden kasmıyor?
+| Hile | Ne yapar |
+|---|---|
+| Değişim haritası | Ekran küçük bir ızgaraya bölünür; sadece **değişen** kısımlar okunur. Hiçbir şey değişmediyse OCR hiç çalışmaz |
+| Animasyon bastırma | Sürekli hareket eden yerler (3B sahne, efektler, video) tek başına okuma tetiklemez |
+| Diyalog kilidi | Aynı yerde yazısı birkaç kez değişen bölge diyalog kutusu sayılır; o bölge hızlı, ekranın geri kalanı birkaç saniyede bir okunur |
+| Piksel kararlılığı | Daktilo efekti bitene kadar beklenir; yarım cümle çevrilmez, aynı yazı iki kez okunmaz |
+| Windows OCR | Windows 10/11'in yerleşik OCR'ı çok hızlıdır ve neredeyse işlemci harcamaz |
+
+Testteki sahte oyun ekranında (hareketli arka plan + değişen diyaloglar) her karede tüm ekranı okumaya göre
+OCR'a giden piksel miktarı **%12** civarında kaldı.
+
+**Windows OCR dil paketi:** İngilizce çoğu Windows'ta hazırdır. Japonca gibi başka bir dil için
+Ayarlar > Zaman ve dil > Dil ve bölge > dili ekle (Optik karakter tanıma seçili olsun). Paket yoksa
+uygulama otomatik olarak Tesseract'a geçer.
+
+**Not:** Çeviri etiketleri ekran görüntüsünden gizlenir (uygulama kendi çevirisini tekrar okumasın diye).
+Bu yüzden OBS gibi yayın programlarında görünmezler. Yayında görünmesini istersen kutu modunu kullan
+veya "Çeviriyi orijinal yazının üstüne yaz" seçeneğini kapat.
 
 | Kısayol | İşlev |
 |---|---|
-| Ctrl+Shift+B | Yeni metin bloğu seç |
+| Ctrl+Shift+B | Kutu seç (kutu moduna geçer) |
 | Ctrl+Shift+P | Duraklat / devam |
 | Ctrl+Shift+H | Overlay gizle / göster |
 | Ctrl+Shift+Q | Çıkış |
@@ -52,7 +75,8 @@ Claude kullanacaksan https://console.anthropic.com adresinden API anahtarı alı
 - Bazı oyunlarda global kısayollar için programı yönetici olarak çalıştırman gerekebilir.
 
 ## Dosyalar
-`main.py` panel · `overlay.py` çeviri penceresi · `secici.py` blok seçici · `ocr_motoru.py` OCR + blok kümeleme ·
+`main.py` panel · `overlay.py` çeviri pencereleri · `secici.py` blok seçici · `ocr_motoru.py` OCR + blok kümeleme ·
+`otomatik.py` otomatik mod (değişim haritası, diyalog kilidi) · `win_ocr.py` Windows OCR ·
 `cevirmen.py` çeviri motorları · `isci.py` arka plan döngüsü · `yakalama.py` ekran yakalama ·
 `diller.py` diller ve profiller · `sozluk.py` / `sozluk_penceresi.py` terim sözlüğü · `tema.py` arayüz teması · `ayarlar.py` config
 
@@ -102,6 +126,7 @@ Karşılığı boş bırakır ya da orijinalle aynı yazarsan terim çevrilmeden
 - [x] Oyunun üstünde anlık çeviri overlay'i
 - [x] Birden çok kaynak ve hedef dil (29 dil)
 - [x] Windows .exe, kurulum sihirbazı ve otomatik Release
+- [x] Otomatik mod: kutu seçmeden yazıları bulma, yerinde çeviri, Windows OCR
 - [x] Oyuna özel terim sözlüğü (oyun başına "orijinal → çeviri" listesi)
 
 ## Eski prototip
