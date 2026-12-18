@@ -29,5 +29,10 @@
   "son_bolge": null,
   "performans_profili": "Orta",
   "degisim_esigi": 3.0,
-  "ocr_is_parcacigi": 1
+  "ocr_is_parcacigi": 1,
+  "calisma_modu": "otomatik",
+  "yazi_filtresi": "cumle",
+  "ocr_motoru": "otomatik",
+  "yerinde_goster": true,
+  "tam_tarama_araligi_ms": 0
 }
