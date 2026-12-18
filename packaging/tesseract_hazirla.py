@@ -8,6 +8,13 @@ import shutil
 import sys
 import urllib.request
 
+# Windows konsolu (cp1252) Türkçe karakterleri yazamaz; çıktıyı UTF-8 yap
+for _akis in (sys.stdout, sys.stderr):
+    try:
+        _akis.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
 from diller import DILLER  # noqa: E402
