@@ -78,7 +78,7 @@ veya "Çeviriyi orijinal yazının üstüne yaz" seçeneğini kapat.
 `main.py` panel · `overlay.py` çeviri pencereleri · `secici.py` blok seçici · `ocr_motoru.py` OCR + blok kümeleme ·
 `otomatik.py` otomatik mod (değişim haritası, diyalog kilidi) · `win_ocr.py` Windows OCR ·
 `cevirmen.py` çeviri motorları · `isci.py` arka plan döngüsü · `yakalama.py` ekran yakalama ·
-`diller.py` diller ve profiller · `tema.py` arayüz teması · `ayarlar.py` config
+`diller.py` diller ve profiller · `sozluk.py` / `sozluk_penceresi.py` terim sözlüğü · `tema.py` arayüz teması · `ayarlar.py` config
 
 ## Windows .exe ve kurulum dosyası üretme
 
@@ -107,6 +107,14 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
   ile açılır. Uyarıyı tamamen kaldırmak için kod imzalama sertifikası gerekir.
 - itch.io için Releases'teki kurulum .exe'sini veya taşınabilir zip'i yüklemen yeterli.
 
+## Oyuna özel terim sözlüğü
+Panelde **Terim sözlüğü → 📖 Düzenle** ile her oyun için bir liste tutabilirsin
+(ör. `Tarnished → Lekeli`, `Erdtree → Erdtree`). Listeden oyunu seçince:
+- **Claude**, metinde geçen terimleri her zaman senin yazdığın şekilde çevirir.
+- **Google Translate**'te terimler çeviriden önce korumaya alınır, çeviriden sonra senin karşılığınla değiştirilir.
+
+Karşılığı boş bırakır ya da orijinalle aynı yazarsan terim çevrilmeden kalır. Sözlükler `config.json` içinde saklanır.
+
 ## Yol haritası
 - [x] Oyun penceresi / monitör seçimi
 - [x] Anlık ekran yakalama
@@ -119,7 +127,7 @@ powershell -ExecutionPolicy Bypass -File packaging\build_windows.ps1
 - [x] Birden çok kaynak ve hedef dil (29 dil)
 - [x] Windows .exe, kurulum sihirbazı ve otomatik Release
 - [x] Otomatik mod: kutu seçmeden yazıları bulma, yerinde çeviri, Windows OCR
-- [ ] Oyuna özel terim sözlüğü (oyun başına "orijinal → çeviri" listesi)
+- [x] Oyuna özel terim sözlüğü (oyun başına "orijinal → çeviri" listesi)
 
 ## Eski prototip
 Reponun ilk sürümündeki Tkinter + EasyOCR prototipi `legacy/` klasörüne taşındı (geçmişi korunuyor).

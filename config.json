@@ -34,5 +34,7 @@
   "yazi_filtresi": "cumle",
   "ocr_motoru": "otomatik",
   "yerinde_goster": true,
-  "tam_tarama_araligi_ms": 0
+  "tam_tarama_araligi_ms": 0,
+  "terim_sozlukleri": {},
+  "aktif_sozluk": ""
 }

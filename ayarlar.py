@@ -50,6 +50,8 @@ VARSAYILAN = {
     "tam_tarama_araligi_ms": 0,      # 0 = otomatik (tüm ekran en sık kaç ms'de bir taransın)
     "son_hedef": None,
     "son_bolge": None,
+    "terim_sozlukleri": {},   # {"Oyun adı": {"orijinal terim": "çevirisi"}}
+    "aktif_sozluk": "",       # "" = sözlük kullanma
 }
 
 
